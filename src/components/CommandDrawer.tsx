@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { STATUS_LABEL, api, type Proposal, type RunOutcome } from "../lib/api";
+import { STATUS_LABEL, api, type AuditEntry, type Proposal, type ProposalStatus, type RunOutcome } from "../lib/api";
+import { ago } from "../lib/format";
 import type { ConsoleLine } from "../App";
 
 interface Props {
@@ -18,7 +19,7 @@ interface ManualRun {
 }
 
 export function CommandDrawer({ proposals, outputs, focusId, onClose, onClearOutput }: Props) {
-  const [tab, setTab] = useState<"ai" | "console">("ai");
+  const [tab, setTab] = useState<"ai" | "console" | "audit">("ai");
   const pending = proposals.filter((p) => p.status === "awaitingApproval").length;
 
   useEffect(() => {
@@ -41,16 +42,22 @@ export function CommandDrawer({ proposals, outputs, focusId, onClose, onClearOut
           >
             Console
           </button>
+          <button
+            role="tab"
+            aria-selected={tab === "audit"}
+            className={tab === "audit" ? "on" : ""}
+            onClick={() => setTab("audit")}
+          >
+            Audit log
+          </button>
         </div>
-        <button className="icon-btn" title="Hide drawer" onClick={onClose}>
+        <button className="icon-btn" title="Hide drawer" aria-label="Hide drawer" onClick={onClose}>
           ✕
         </button>
       </div>
-      {tab === "ai" ? (
-        <ProposalList proposals={proposals} outputs={outputs} focusId={focusId} />
-      ) : (
-        <ManualConsole outputs={outputs} onClearOutput={onClearOutput} />
-      )}
+      {tab === "ai" && <ProposalList proposals={proposals} outputs={outputs} focusId={focusId} />}
+      {tab === "console" && <ManualConsole outputs={outputs} onClearOutput={onClearOutput} />}
+      {tab === "audit" && <AuditLog />}
     </aside>
   );
 }
@@ -241,6 +248,66 @@ function ManualConsole({ outputs, onClearOutput }: { outputs: Record<string, Con
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+const sourceLabel = (s: string) => (s === "console" ? "Console" : s.startsWith("chat:") ? "AI" : s);
+
+/** Every command that went through the safety gate or the console, newest first. */
+function AuditLog() {
+  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = () => {
+    api
+      .auditList(300)
+      .then((e) => {
+        setEntries(e);
+        setError(null);
+      })
+      .catch((e) => setError(String(e)));
+  };
+  useEffect(() => {
+    load();
+  }, []);
+
+  return (
+    <div className="drawer-body audit">
+      <div className="audit-head">
+        <span className="muted small">
+          Saved in sovereign.db: every AI command (run, blocked, rejected or expired) and every console command.
+        </span>
+        <button className="link-btn" onClick={load}>
+          Refresh
+        </button>
+      </div>
+      {error && <p className="error-text">{error}</p>}
+      {entries && entries.length === 0 && <div className="drawer-empty">No commands yet.</div>}
+      {entries?.map((e) => (
+        <div key={e.id} className="audit-row">
+          <div className="card-head">
+            <span className={`chip s-${e.status}`}>{STATUS_LABEL[e.status as ProposalStatus] ?? e.status}</span>
+            <span className="chip">{sourceLabel(e.source)}</span>
+            {e.readOnly !== null && (
+              <span className={`chip ${e.readOnly ? "ro" : "rw"}`}>{e.readOnly ? "read-only" : "changes system"}</span>
+            )}
+            <span className="muted small" title={new Date(e.ts).toLocaleString()}>
+              {ago(e.ts)}
+              {e.exitCode !== null ? ` · exit ${e.exitCode}` : ""}
+              {e.durationMs !== null ? ` · ${(e.durationMs / 1000).toFixed(1)}s` : ""}
+            </span>
+          </div>
+          <pre className="card-cmd">{e.command}</pre>
+          {e.notes.length > 0 && (
+            <ul className="notes">
+              {e.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

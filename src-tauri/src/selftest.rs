@@ -10,6 +10,8 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::auth::detect_all;
+use crate::db::{self, Db};
+use crate::hardware;
 use crate::secrets;
 use crate::settings::{ProviderSettings, SettingsState, default_path};
 use crate::sysadmin::safety::{GateDecision, SafetyTier, analyze_command, decide};
@@ -116,7 +118,7 @@ pub async fn run(settings: &ProviderSettings) -> SelfTestReport {
     let (ok, detail) = match std::fs::read_to_string(&path) {
         Err(_) => (true, "No settings saved yet.".to_string()),
         Ok(raw) => match serde_json::from_str::<serde_json::Value>(&raw) {
-            Ok(v) if v.get("openaiApiKey").is_some() || v.get("geminiApiKey").is_some() => {
+            Ok(v) if ["openaiApiKey", "geminiApiKey", "xaiApiKey"].iter().any(|k| v.get(*k).is_some()) => {
                 (false, format!("Plain-text API key found in {}", path.display()))
             }
             Ok(_) => (true, "No plain-text API keys on disk.".to_string()),
@@ -124,6 +126,54 @@ pub async fn run(settings: &ProviderSettings) -> SelfTestReport {
         },
     };
     checks.push(check("Saved settings", ok, detail, t));
+
+    let t = Instant::now();
+    let path = db::default_path();
+    let health = tokio::task::spawn_blocking(move || Db::open(&path).and_then(|db| db.health()))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+    checks.push(check(
+        "Chat history database",
+        health.is_ok(),
+        match &health {
+            Ok((threads, messages, audit)) => format!(
+                "{} OK · {threads} chats, {messages} messages, {audit} audit entries.",
+                db::default_path().display()
+            ),
+            Err(e) => e.clone(),
+        },
+        t,
+    ));
+
+    let t = Instant::now();
+    let (hw_ok, hw_detail) = match hardware::probe_async().await {
+        Ok(p) if p.cpu.threads > 0 && p.memory.total_bytes > 0 => {
+            let gpus = if p.gpus.is_empty() {
+                "no GPU reported".to_string()
+            } else {
+                p.gpus.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(", ")
+            };
+            let disks = p.disks.iter().map(|d| d.kind.as_str()).collect::<Vec<_>>().join("/");
+            let mut d = format!(
+                "{} ({}C/{}T) · {} · {:.0} GB RAM · disks: {} · {} ms",
+                p.cpu.name,
+                p.cpu.cores,
+                p.cpu.threads,
+                gpus,
+                p.memory.total_bytes as f64 / 1_073_741_824.0,
+                if disks.is_empty() { "none reported" } else { &disks },
+                p.probe_ms
+            );
+            if !p.errors.is_empty() {
+                d.push_str(&format!(" · partial: {}", p.errors.join("; ")));
+            }
+            (true, d)
+        }
+        Ok(p) => (false, format!("Probe returned no CPU/memory data: {}", p.errors.join("; "))),
+        Err(e) => (false, e),
+    };
+    checks.push(check("Hardware telemetry (DXGI/WMI)", hw_ok, hw_detail, t));
 
     let t = Instant::now();
     let providers = detect_all(settings).await;

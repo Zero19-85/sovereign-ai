@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  MODEL_SUGGESTIONS,
   STATUS_LABEL,
   TIERS,
+  type ModelCatalog,
   type Proposal,
   type ProviderId,
   type ProviderStatus,
@@ -10,12 +10,14 @@ import {
 } from "../lib/api";
 import type { ChatItem } from "../App";
 import { MessageText } from "./MessageText";
+import { ModelPicker } from "./ModelPicker";
 
 interface Props {
   items: ChatItem[];
   busy: boolean;
   provider: ProviderId;
   model: string;
+  catalog: ModelCatalog | null;
   providers: ProviderStatus[];
   proposals: Record<string, Proposal>;
   tier: SafetyTier;
@@ -23,6 +25,7 @@ interface Props {
   onStop: () => void;
   onProvider: (id: ProviderId) => void;
   onModel: (model: string) => void;
+  onRefreshModels: () => void;
   onOpenProposal: (id: string) => void;
   onClear: () => void;
 }
@@ -40,7 +43,6 @@ export function ChatPanel(props: Props) {
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const status = providers.find((p) => p.id === provider);
-  const suggestions = provider === "ollama" ? (status?.models ?? []) : MODEL_SUGGESTIONS[provider];
   const tier = TIERS.find((t) => t.id === props.tier);
 
   useEffect(() => {
@@ -100,20 +102,7 @@ export function ChatPanel(props: Props) {
               </option>
             ))}
           </select>
-          <input
-            className="model-input"
-            list="model-suggestions"
-            value={model}
-            placeholder="default model"
-            spellCheck={false}
-            aria-label="Model"
-            onChange={(e) => props.onModel(e.currentTarget.value)}
-          />
-          <datalist id="model-suggestions">
-            {suggestions.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
+          <ModelPicker value={model} catalog={props.catalog} onChange={props.onModel} onRefresh={props.onRefreshModels} />
           <span className={`tier-hint t-${props.tier}`}>
             Tier {tier?.n} · {tier?.label}
           </span>
@@ -183,7 +172,7 @@ function Item({
             return (
               <button key={r.proposalId} className="tool-row" onClick={() => onOpen(r.proposalId)}>
                 <span className={`chip s-${status}`}>{STATUS_LABEL[status]}</span>
-                <code>{(p?.command ?? "").split("\n")[0]}</code>
+                <code>{(p?.command ?? r.command ?? "").split("\n")[0]}</code>
                 <span className="muted small">details ›</span>
               </button>
             );

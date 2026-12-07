@@ -1,5 +1,5 @@
 //! Any OpenAI-compatible `/chat/completions` endpoint with server-sent-event streaming:
-//! OpenAI itself, local Ollama (`http://localhost:11434/v1`), LM Studio, vLLM, and others.
+//! xAI (Grok, `https://api.x.ai/v1`), OpenAI itself, local Ollama (`http://localhost:11434/v1`), LM Studio, vLLM, and others.
 
 use std::time::Duration;
 
@@ -31,6 +31,9 @@ impl AiProvider for OpenAiCompatible {
                 ProviderId::Ollama => "Choose an Ollama model first (pull one with `ollama pull <model>`).",
                 _ => "Set a model for this endpoint in Provider settings.",
             })?;
+            if self.id == ProviderId::Xai && self.api_key.is_none() {
+                return Err("Add your xAI API key in Provider settings (or set XAI_API_KEY) to chat with Grok.".into());
+            }
             if self.base_url.is_empty() {
                 return Err("Set an endpoint URL in Provider settings.".into());
             }

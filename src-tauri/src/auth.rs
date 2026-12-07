@@ -4,6 +4,8 @@
 //! - Gemini: the Google Antigravity CLI (`agy`) signed in with a Google account, checked with
 //!   `agy usage` (agy keeps its tokens in the OS keyring and has no status command), or a
 //!   Gemini API key (saved in settings, or `GEMINI_API_KEY`) as the fallback.
+//! - xAI (Grok): an API key (saved, DPAPI-encrypted, or `XAI_API_KEY`), checked against
+//!   `https://api.x.ai/v1/models`, which also fills the Grok model menu.
 //! - Ollama: a running local server at the configured URL.
 //! - OpenAI-compatible: an endpoint configured in Provider settings.
 //!
@@ -24,6 +26,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::cli::{find_on_path, home_dir, resolve_agy, resolve_cli, run_streaming};
 use crate::providers::ProviderId;
+use crate::providers::catalog::{self, XAI_BASE_URL};
 use crate::settings::{ProviderSettings, SettingsState};
 
 /// Emitted while a sign-in is in progress and when it ends.
@@ -46,7 +49,8 @@ pub struct ProviderStatus {
     pub detail: String,
     /// Models the provider reports (Ollama).
     pub models: Vec<String>,
-    /// What the one-click button does, if anything: "signIn", "install", "start".
+    /// What the one-click button does, if anything: "signIn", "install", "start", or
+    /// "configure" (open Provider settings to add a key or endpoint).
     pub action: Option<&'static str>,
 }
 
@@ -70,9 +74,9 @@ pub async fn get_provider_statuses(settings: State<'_, SettingsState>) -> Result
 
 /// Checks every provider concurrently. Never fails: problems end up in each `detail`.
 pub async fn detect_all(s: &ProviderSettings) -> Vec<ProviderStatus> {
-    let (claude, gemini, ollama) =
-        tokio::join!(claude_status(), gemini_status(s), ollama_status(&s.ollama_base_url));
-    vec![claude, gemini, ollama, openai_status(&s.openai_base_url, &s.openai_api_key, &s.openai_model)]
+    let (claude, gemini, xai, ollama) =
+        tokio::join!(claude_status(), gemini_status(s), xai_status(s), ollama_status(&s.ollama_base_url));
+    vec![claude, gemini, xai, ollama, openai_status(&s.openai_base_url, &s.openai_api_key, &s.openai_model)]
 }
 
 #[tauri::command]
@@ -85,6 +89,9 @@ pub async fn trigger_provider_login(app: AppHandle, provider: ProviderId) -> Res
         }
         ProviderId::Openai => {
             return Err("OpenAI-compatible endpoints need no sign-in: add the URL, model and key in Provider settings.".into());
+        }
+        ProviderId::Xai => {
+            return Err("xAI uses an API key: add it in Provider settings (it's encrypted with DPAPI), or set XAI_API_KEY.".into());
         }
     };
 
@@ -132,18 +139,14 @@ async fn status_of(app: &AppHandle, provider: ProviderId) -> ProviderStatus {
     match provider {
         ProviderId::Claude => claude_status().await,
         ProviderId::Gemini => gemini_status(&s).await,
+        ProviderId::Xai => xai_status(&s).await,
         ProviderId::Ollama => ollama_status(&s.ollama_base_url).await,
         ProviderId::Openai => openai_status(&s.openai_base_url, &s.openai_api_key, &s.openai_model),
     }
 }
 
 fn provider_slug(p: ProviderId) -> &'static str {
-    match p {
-        ProviderId::Claude => "claude",
-        ProviderId::Gemini => "gemini",
-        ProviderId::Ollama => "ollama",
-        ProviderId::Openai => "openai",
-    }
+    p.as_str()
 }
 
 /// Explorer opens the script with the signed-in user's normal (non-elevated) token.
@@ -365,6 +368,41 @@ async fn ollama_status(base_url: &str) -> ProviderStatus {
     }
 }
 
+async fn xai_status(s: &ProviderSettings) -> ProviderStatus {
+    let mut st = ProviderStatus {
+        id: ProviderId::Xai,
+        name: "xAI Grok",
+        installed: true,
+        ready: false,
+        account: None,
+        detail: "Add an xAI API key in Provider settings (or set XAI_API_KEY)".into(),
+        models: Vec::new(),
+        action: Some("configure"),
+    };
+    let Some(key) = s.xai_key() else { return st };
+    let source = if s.xai_api_key.is_empty() { "XAI_API_KEY" } else { "API key" };
+    match catalog::fetch_model_ids(XAI_BASE_URL, Some(&key)).await {
+        Ok(ids) => {
+            catalog::remember_xai(&ids);
+            st.ready = true;
+            st.action = None;
+            st.account = Some(source.into());
+            st.detail = format!("api.x.ai · {} models · Default = {}", ids.len(), catalog::xai_auto_model());
+        }
+        Err(e) if e.contains("401") || e.contains("403") => {
+            st.detail = format!("xAI rejected the API key ({e}). Update it in Provider settings.");
+        }
+        Err(e) => {
+            // Key present but api.x.ai unreachable right now: let the user try anyway.
+            st.ready = true;
+            st.action = None;
+            st.account = Some(source.into());
+            st.detail = format!("Key saved · couldn't reach api.x.ai ({e})");
+        }
+    }
+    st
+}
+
 fn openai_status(base_url: &str, api_key: &str, model: &str) -> ProviderStatus {
     let local = base_url.contains("localhost") || base_url.contains("127.0.0.1");
     let configured = !base_url.is_empty() && !model.is_empty() && (local || !api_key.is_empty());
@@ -380,7 +418,7 @@ fn openai_status(base_url: &str, api_key: &str, model: &str) -> ProviderStatus {
             "Add an endpoint, model and API key in Provider settings".into()
         },
         models: Vec::new(),
-        action: None,
+        action: (!configured).then_some("configure"),
     }
 }
 

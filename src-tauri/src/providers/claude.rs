@@ -80,12 +80,11 @@ impl StreamJson {
         match v["type"].as_str() {
             Some("stream_event") => {
                 let event = &v["event"];
-                if event["type"] == "content_block_delta" && event["delta"]["type"] == "text_delta" {
-                    if let Some(t) = event["delta"]["text"].as_str() {
+                if event["type"] == "content_block_delta" && event["delta"]["type"] == "text_delta"
+                    && let Some(t) = event["delta"]["text"].as_str() {
                         self.text.push_str(t);
                         on_text(t);
                     }
-                }
             }
             Some("result") => {
                 let message = v["result"].as_str().map(str::to_string);

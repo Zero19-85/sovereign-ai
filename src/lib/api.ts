@@ -6,9 +6,14 @@ export const EVENTS = {
   proposal: "sysadmin://proposal",
   stream: "ai://stream",
   auth: "auth://status",
+  quickSubmit: "quickbox://submit",
+  quickState: "quickbox://state",
 } as const;
 
-export type ProviderId = "claude" | "gemini" | "ollama" | "openai";
+/** Events only the Quick Box window listens to. */
+export const QUICKBOX_EVENTS = { focus: "quickbox://focus", state: "quickbox://state" } as const;
+
+export type ProviderId = "claude" | "gemini" | "xai" | "ollama" | "openai";
 export type SafetyTier = "readOnly" | "confirm" | "autonomous";
 export type Role = "user" | "assistant" | "tool";
 
@@ -27,7 +32,7 @@ export interface ProviderStatus {
   account: string | null;
   detail: string;
   models: string[];
-  action: "signIn" | "install" | "start" | null;
+  action: "signIn" | "install" | "start" | "configure" | null;
 }
 
 export interface LoginProgress {
@@ -83,6 +88,7 @@ export type StreamPayload =
       proposalId: string;
       status: ProposalStatus;
       report: string;
+      command: string;
     }
   | { kind: "done"; requestId: string; note: string | null }
   | { kind: "error"; requestId: string; message: string }
@@ -97,12 +103,157 @@ export interface ProviderSettings {
   openaiBaseUrl: string;
   openaiModel: string;
   openaiApiKeySet: boolean;
+  xaiModel: string;
+  xaiApiKeySet: boolean;
+  xaiEnvKey: boolean;
+  geminiEnvKey: boolean;
 }
 
-export type ProviderSettingsPatch = Partial<Omit<ProviderSettings, "openaiApiKeySet" | "geminiApiKeySet">> & {
+type ReadOnlySettings = "openaiApiKeySet" | "geminiApiKeySet" | "xaiApiKeySet" | "xaiEnvKey" | "geminiEnvKey";
+
+export type ProviderSettingsPatch = Partial<Omit<ProviderSettings, ReadOnlySettings>> & {
   openaiApiKey?: string;
   geminiApiKey?: string;
+  xaiApiKey?: string;
 };
+
+/** The settings field holding each provider's saved model ("" = Default). */
+export const MODEL_FIELD = {
+  claude: "claudeModel",
+  gemini: "geminiModel",
+  xai: "xaiModel",
+  ollama: "ollamaModel",
+  openai: "openaiModel",
+} as const satisfies Record<ProviderId, keyof ProviderSettings>;
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  group: string;
+}
+
+export interface ModelCatalog {
+  provider: ProviderId;
+  defaultLabel: string;
+  defaultResolvesTo: string | null;
+  models: ModelOption[];
+  source: "live" | "builtin";
+  note: string | null;
+}
+
+export interface GpuInfo {
+  name: string;
+  vendor: string;
+  vendorId: number;
+  dedicatedVramBytes: number;
+  sharedMemoryBytes: number;
+  driverVersion: string | null;
+  driverDate: string | null;
+  integrated: boolean;
+}
+
+export interface DiskInfo {
+  number: number;
+  model: string;
+  kind: string;
+  bus: string;
+  sizeBytes: number;
+  health: string;
+}
+
+export interface VolumeInfo {
+  letter: string;
+  label: string;
+  filesystem: string;
+  totalBytes: number;
+  freeBytes: number;
+  removable: boolean;
+  diskNumber: number | null;
+}
+
+export interface HardwareProfile {
+  machine: { manufacturer: string; model: string; isPortable: boolean };
+  os: { caption: string; version: string; build: string };
+  cpu: { name: string; vendor: string; sockets: number; cores: number; threads: number; maxClockMhz: number };
+  gpus: GpuInfo[];
+  memory: { totalBytes: number; modules: number; speedMhz: number | null };
+  disks: DiskInfo[];
+  volumes: VolumeInfo[];
+  errors: string[];
+  probeMs: number;
+}
+
+export interface LiveMetrics {
+  cpuPercent: number;
+  memoryLoadPercent: number;
+  memoryUsedBytes: number;
+  memoryTotalBytes: number;
+  volumes: VolumeInfo[];
+}
+
+export interface ThreadSummary {
+  id: string;
+  title: string;
+  provider: string;
+  model: string;
+  createdAt: number;
+  updatedAt: number;
+  messageCount: number;
+}
+
+export interface StoredMessage {
+  id: number;
+  role: "user" | "assistant" | "tool" | "error" | "note";
+  content: string;
+  provider: string | null;
+  model: string | null;
+  meta: unknown;
+  createdAt: number;
+}
+
+export interface AuditEntry {
+  id: number;
+  ts: number;
+  runId: string;
+  source: string;
+  command: string;
+  tier: SafetyTier | null;
+  readOnly: boolean | null;
+  status: string;
+  exitCode: number | null;
+  durationMs: number | null;
+  reasons: string[];
+  notes: string[];
+}
+
+export interface QuickBoxStatus {
+  docked: boolean;
+  hotkey: string | null;
+  hotkeyError: string | null;
+  visible: boolean;
+}
+
+export type GpuMode = "default" | "power_saving" | "software";
+
+export interface GraphicsStatus {
+  /** Saved mode; applies at next start. */
+  mode: GpuMode;
+  /** The mode this session's windows were started with. */
+  activeMode: GpuMode;
+  restartRequired: boolean;
+  /** An integrated / power-saving GPU distinct from the high-performance one, if any. */
+  powerSavingGpu: string | null;
+  highPerformanceGpu: string | null;
+  activeAdapter: string | null;
+  /** Sovereign's UserGpuPreferences registry value, e.g. "GpuPreference=1;". */
+  userGpuPreference: string | null;
+  closeToTray: boolean;
+}
+
+export interface QuickSubmit {
+  text: string | null;
+  deck: string | null;
+}
 
 export interface SelfTestCheck {
   name: string;
@@ -135,15 +286,44 @@ export const api = {
   saveSettings: (patch: ProviderSettingsPatch) =>
     invoke<ProviderSettings>("save_provider_settings", { patch }),
 
+  modelCatalog: (provider: ProviderId, refresh = false) =>
+    invoke<ModelCatalog>("get_model_catalog", { provider, refresh }),
+
+  /** `model`: "" is Default (Auto); the backend then passes no model to the CLI. */
   chatSend: (
     requestId: string,
     provider: ProviderId,
-    model: string | null,
+    model: string,
     messages: { role: Role; content: string }[],
-  ) => invoke<void>("chat_send", { requestId, provider, model, messages }),
+    threadId: string,
+    /** Every system-changing command in this chat waits for approval, even in Tier 3. */
+    alwaysConfirm = false,
+  ) => invoke<void>("chat_send", { requestId, provider, model, messages, threadId, alwaysConfirm }),
   chatCancel: (requestId: string) => invoke<boolean>("chat_cancel", { requestId }),
 
   selfTest: () => invoke<SelfTestReport>("run_self_test"),
+
+  hardware: (refresh = false) => invoke<HardwareProfile>("get_hardware_profile", { refresh }),
+  liveMetrics: () => invoke<LiveMetrics>("get_live_metrics"),
+
+  historyList: (query?: string) => invoke<ThreadSummary[]>("history_list", { query: query || null }),
+  historyLoad: (id: string) => invoke<{ thread: ThreadSummary; messages: StoredMessage[] }>("history_load", { id }),
+  historyRename: (id: string, title: string) => invoke<boolean>("history_rename", { id, title }),
+  historyDelete: (id: string) => invoke<boolean>("history_delete", { id }),
+  auditList: (limit = 200) => invoke<AuditEntry[]>("audit_list", { limit }),
+  getPrefs: () => invoke<Record<string, string>>("get_prefs"),
+  setPref: (key: string, value: string) => invoke<void>("set_pref", { key, value }),
+
+  quickStatus: () => invoke<QuickBoxStatus>("quickbox_status"),
+  quickToggle: () => invoke<void>("quickbox_toggle"),
+  quickHide: () => invoke<void>("quickbox_hide"),
+  quickSubmit: (text: string | null, deck: string | null = null) => invoke<void>("quickbox_submit", { text, deck }),
+  setQuickbarDocked: (docked: boolean) => invoke<QuickBoxStatus>("set_quickbar_docked", { docked }),
+
+  graphicsStatus: () => invoke<GraphicsStatus>("graphics_status"),
+  setGraphicsMode: (mode: GpuMode) => invoke<GraphicsStatus>("set_graphics_mode", { mode }),
+  setCloseToTray: (enabled: boolean) => invoke<GraphicsStatus>("set_close_to_tray", { enabled }),
+  restartApp: () => invoke<void>("restart_app"),
 };
 
 export const TIERS: { id: SafetyTier; n: number; label: string; help: string }[] = [
@@ -179,9 +359,3 @@ export const STATUS_LABEL: Record<ProposalStatus, string> = {
   failed: "Failed",
 };
 
-export const MODEL_SUGGESTIONS: Record<ProviderId, string[]> = {
-  claude: ["sonnet", "opus", "haiku"],
-  gemini: ["gemini-2.5-pro", "gemini-2.5-flash"],
-  ollama: [],
-  openai: [],
-};

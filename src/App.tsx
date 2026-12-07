@@ -2,28 +2,47 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   EVENTS,
+  MODEL_FIELD,
   api,
   type AdminStatus,
+  type HardwareProfile,
+  type LiveMetrics,
   type LoginProgress,
+  type ModelCatalog,
   type OutputLine,
   type Proposal,
   type ProposalStatus,
   type ProviderId,
+  type ProviderSettings,
   type ProviderStatus,
+  type QuickBoxStatus,
+  type QuickSubmit,
   type Role,
   type SafetyTier,
+  type StoredMessage,
   type StreamPayload,
+  type ThreadSummary,
 } from "./lib/api";
+import { DECKS, isDeckId, type DeckId } from "./lib/decks";
 import { StatusBar } from "./components/StatusBar";
 import { ChatPanel } from "./components/ChatPanel";
 import { CommandDrawer } from "./components/CommandDrawer";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { SelfTestDialog } from "./components/SelfTestDialog";
+import { Sidebar } from "./components/Sidebar";
+import { DeckPanel } from "./components/DeckPanel";
 import "./App.css";
 
 export interface ConsoleLine {
   kind: "stdout" | "stderr";
   text: string;
+}
+
+export interface CommandResultItem {
+  proposalId: string;
+  status: ProposalStatus;
+  report: string;
+  command?: string;
 }
 
 export interface ChatItem {
@@ -33,19 +52,23 @@ export interface ChatItem {
   requestId?: string;
   turn?: number;
   streaming?: boolean;
-  results?: { proposalId: string; status: ProposalStatus; report: string }[];
+  results?: CommandResultItem[];
 }
 
 const MAX_LINES_PER_RUN = 2000;
+const LIVE_POLL_MS = 3000;
+const PROVIDER_IDS: ProviderId[] = ["claude", "gemini", "xai", "ollama", "openai"];
 const uid = () => crypto.randomUUID();
 
-function stored<T>(key: string, fallback: T): T {
-  try {
-    const v = localStorage.getItem(key);
-    return v ? (JSON.parse(v) as T) : fallback;
-  } catch {
-    return fallback;
-  }
+/** Rebuilds chat items from saved history rows. */
+export function itemsFromHistory(messages: StoredMessage[]): ChatItem[] {
+  return messages.map((m) => {
+    const item: ChatItem = { id: `db-${m.id}`, role: m.role, content: m.content };
+    if (m.role === "tool" && Array.isArray(m.meta)) {
+      item.results = (m.meta as CommandResultItem[]).filter((r) => r && typeof r.proposalId === "string");
+    }
+    return item;
+  });
 }
 
 export default function App() {
@@ -53,9 +76,20 @@ export default function App() {
   const [tier, setTier] = useState<SafetyTier>("confirm");
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [loggingIn, setLoggingIn] = useState<Set<ProviderId>>(new Set());
-  const [provider, setProvider] = useState<ProviderId>(() => stored("sovereign.provider", "claude"));
-  const [models, setModels] = useState<Record<string, string>>(() => stored("sovereign.models", {}));
+  const [provider, setProvider] = useState<ProviderId>("claude");
+  const [settings, setSettings] = useState<ProviderSettings | null>(null);
+  const [catalogs, setCatalogs] = useState<Partial<Record<ProviderId, ModelCatalog>>>({});
   const [items, setItems] = useState<ChatItem[]>([]);
+  const [threadId, setThreadId] = useState<string>(uid);
+  const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [query, setQuery] = useState("");
+  const [deck, setDeck] = useState<DeckId | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [hardware, setHardware] = useState<HardwareProfile | null>(null);
+  const [hardwareError, setHardwareError] = useState<string | null>(null);
+  const [live, setLive] = useState<LiveMetrics | null>(null);
+  const [quick, setQuick] = useState<QuickBoxStatus | null>(null);
+  const [expanding, setExpanding] = useState(false);
   const [activeRequest, setActiveRequest] = useState<string | null>(null);
   const [proposals, setProposals] = useState<Record<string, Proposal>>({});
   const [order, setOrder] = useState<string[]>([]);
@@ -120,11 +154,44 @@ export default function App() {
       .catch((e) => say(`Could not check providers: ${e}`, true));
   }, [say]);
 
+  const refreshThreads = useCallback((q = "") => {
+    api
+      .historyList(q)
+      .then(setThreads)
+      .catch(() => {});
+  }, []);
+
+  const loadCatalog = useCallback((id: ProviderId, refresh = false) => {
+    api
+      .modelCatalog(id, refresh)
+      .then((c) => setCatalogs((prev) => ({ ...prev, [id]: c })))
+      .catch(() => {});
+  }, []);
+
+  const loadHardware = useCallback((refresh = false) => {
+    setHardwareError(null);
+    api
+      .hardware(refresh)
+      .then(setHardware)
+      .catch((e) => setHardwareError(String(e)));
+  }, []);
+
   // Initial state and event subscriptions.
   useEffect(() => {
     api.adminStatus().then(setAdmin).catch(() => setAdmin(null));
     api.getTier().then(setTier).catch(() => {});
+    api.getSettings().then(setSettings).catch(() => {});
+    api.quickStatus().then(setQuick).catch(() => {});
+    api
+      .getPrefs()
+      .then((p) => {
+        if (PROVIDER_IDS.includes(p.activeProvider as ProviderId)) setProvider(p.activeProvider as ProviderId);
+        if (p["sidebar.open"] === "false") setSidebarOpen(false);
+      })
+      .catch(() => {});
     refreshProviders();
+    refreshThreads();
+    loadHardware();
 
     const subs = [
       listen<OutputLine>(EVENTS.output, ({ payload }) => {
@@ -155,6 +222,7 @@ export default function App() {
               : `${payload.status.name} sign-in timed out. Try again when you're ready.`,
             payload.phase !== "done",
           );
+          if (payload.phase === "done") loadCatalog(payload.provider, true);
         }
       }),
 
@@ -185,7 +253,7 @@ export default function App() {
             );
             break;
           case "commandResult": {
-            const result = { proposalId: e.proposalId, status: e.status, report: e.report };
+            const result = { proposalId: e.proposalId, status: e.status, report: e.report, command: e.command };
             setItems((prev) => {
               const i = prev.findIndex((it) => it.role === "tool" && it.requestId === e.requestId && it.turn === e.turn);
               if (i < 0) {
@@ -209,6 +277,14 @@ export default function App() {
             break;
         }
       }),
+
+      listen<QuickBoxStatus>(EVENTS.quickState, ({ payload }) => setQuick(payload)),
+
+      listen<QuickSubmit>(EVENTS.quickSubmit, ({ payload }) => {
+        setExpanding(true);
+        setTimeout(() => setExpanding(false), 400);
+        quickRef.current(payload);
+      }),
     ];
     return () => {
       subs.forEach((s) => s.then((off) => off()));
@@ -216,6 +292,34 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The model menu for the active provider.
+  useEffect(() => {
+    if (!catalogs[provider]) loadCatalog(provider);
+  }, [provider, catalogs, loadCatalog]);
+
+  // Live CPU / memory / disk gauges while a deck is open.
+  useEffect(() => {
+    if (!deck) return;
+    let stopped = false;
+    const tick = () =>
+      api
+        .liveMetrics()
+        .then((m) => !stopped && setLive(m))
+        .catch(() => {});
+    tick();
+    const t = setInterval(tick, LIVE_POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(t);
+    };
+  }, [deck]);
+
+  // Search saved chats as the user types (debounced).
+  useEffect(() => {
+    const t = setTimeout(() => refreshThreads(query), 200);
+    return () => clearTimeout(t);
+  }, [query, refreshThreads]);
 
   /** Ends a request: drops empty placeholders, stops spinners, and adds a closing message. */
   function finishRequest(requestId: string, closing: { role: "error" | "note"; content: string } | null) {
@@ -226,26 +330,46 @@ export default function App() {
         .map((it) => (it.requestId === requestId && it.streaming ? { ...it, streaming: false } : it));
       return closing ? [...kept, { id: uid(), ...closing }] : kept;
     });
+    refreshThreadsRef.current();
   }
 
-  const send = async (text: string) => {
-    if (activeRequest) return;
+  const model = settings ? settings[MODEL_FIELD[provider]] : "";
+
+  const send = async (text: string, opts: { fresh?: boolean; alwaysConfirm?: boolean } = {}) => {
+    if (activeRequest) {
+      say("Wait for the current reply to finish, or press Stop.", true);
+      return;
+    }
+    const fresh = opts.fresh ?? false;
+    const thread = fresh ? uid() : threadId;
     const requestId = uid();
     const user: ChatItem = { id: uid(), role: "user", content: text };
-    const history = [...itemsRef.current, user]
+    const base = fresh ? [] : itemsRef.current;
+    const history = [...base, user]
       .filter((i) => (i.role === "user" || i.role === "assistant" || i.role === "tool") && i.content.trim())
       .map((i) => ({ role: i.role as Role, content: i.content }));
 
-    setItems((prev) => [
-      ...prev,
-      user,
-      { id: uid(), role: "assistant", content: "", requestId, turn: 0, streaming: true },
-    ]);
+    if (fresh) setThreadId(thread);
+    setDeck(null);
+    setItems([...base, user, { id: uid(), role: "assistant", content: "", requestId, turn: 0, streaming: true }]);
     setActiveRequest(requestId);
     try {
-      await api.chatSend(requestId, provider, models[provider]?.trim() || null, history);
+      await api.chatSend(requestId, provider, model, history, thread, opts.alwaysConfirm ?? false);
+      refreshThreads(query);
     } catch (e) {
       finishRequest(requestId, { role: "error", content: String(e) });
+    }
+  };
+
+  // Listeners registered once call the latest versions of these.
+  const refreshThreadsRef = useRef(() => {});
+  refreshThreadsRef.current = () => refreshThreads(query);
+  const quickRef = useRef<(p: QuickSubmit) => void>(() => {});
+  quickRef.current = (p: QuickSubmit) => {
+    if (p.text) {
+      send(p.text, { fresh: true });
+    } else if (p.deck && isDeckId(p.deck)) {
+      setDeck(p.deck);
     }
   };
 
@@ -265,17 +389,75 @@ export default function App() {
     });
   };
 
-  const selectProvider = (id: ProviderId) => {
-    setProvider(id);
-    localStorage.setItem("sovereign.provider", JSON.stringify(id));
+  const newChat = () => {
+    if (activeRequest) return;
+    setItems([]);
+    setThreadId(uid());
+    setDeck(null);
   };
 
-  const setModel = (m: string) => {
-    setModels((prev) => {
-      const next = { ...prev, [provider]: m };
-      localStorage.setItem("sovereign.models", JSON.stringify(next));
-      return next;
+  const openThread = async (id: string) => {
+    if (activeRequest) return;
+    try {
+      const { thread, messages } = await api.historyLoad(id);
+      setItems(itemsFromHistory(messages));
+      setThreadId(thread.id);
+      setDeck(null);
+      if (PROVIDER_IDS.includes(thread.provider as ProviderId)) selectProvider(thread.provider as ProviderId);
+    } catch (e) {
+      say(String(e), true);
+      refreshThreads(query);
+    }
+  };
+
+  const renameThread = async (id: string, title: string) => {
+    try {
+      await api.historyRename(id, title);
+    } catch (e) {
+      say(String(e), true);
+    }
+    refreshThreads(query);
+  };
+
+  const deleteThread = async (id: string) => {
+    try {
+      await api.historyDelete(id);
+      if (id === threadId) newChat();
+    } catch (e) {
+      say(String(e), true);
+    }
+    refreshThreads(query);
+  };
+
+  const selectProvider = (id: ProviderId) => {
+    setProvider(id);
+    api.setPref("activeProvider", id).catch(() => {});
+  };
+
+  /** Saves the model choice; "" is Default (Auto / Latest Flagship). */
+  const setModel = async (m: string) => {
+    const field = MODEL_FIELD[provider];
+    setSettings((prev) => (prev ? { ...prev, [field]: m } : prev));
+    try {
+      setSettings(await api.saveSettings({ [field]: m }));
+    } catch (e) {
+      say(`Could not save the model choice: ${e}`, true);
+    }
+  };
+
+  const toggleSidebar = () => {
+    setSidebarOpen((open) => {
+      api.setPref("sidebar.open", String(!open)).catch(() => {});
+      return !open;
     });
+  };
+
+  const toggleQuickbar = async () => {
+    try {
+      setQuick(await api.setQuickbarDocked(!quick?.docked));
+    } catch (e) {
+      say(`Quick bar: ${e}`, true);
+    }
   };
 
   const changeTier = async (t: SafetyTier) => {
@@ -301,9 +483,10 @@ export default function App() {
   };
 
   const pendingApprovals = order.filter((id) => proposals[id]?.status === "awaitingApproval").length;
+  const activeDeck = deck ? DECKS.find((d) => d.id === deck) : undefined;
 
   return (
-    <div className="app">
+    <div className={`app${expanding ? " expanding" : ""}`}>
       <StatusBar
         admin={admin}
         providers={providers}
@@ -312,10 +495,15 @@ export default function App() {
         tier={tier}
         onSelect={selectProvider}
         onAction={providerAction}
-        onRefresh={refreshProviders}
+        onRefresh={() => {
+          refreshProviders();
+          loadCatalog(provider, true);
+        }}
         onSettings={() => setSettingsOpen(true)}
         onSelfTest={() => setSelfTestOpen(true)}
         onTier={changeTier}
+        quick={quick}
+        onToggleQuickbar={toggleQuickbar}
       />
       {notice && (
         <div className={`notice${notice.bad ? " bad" : ""}`} role="status">
@@ -325,41 +513,83 @@ export default function App() {
           </button>
         </div>
       )}
-      <main className={`workspace${drawerOpen ? " with-drawer" : ""}`}>
-        <ChatPanel
-          items={items}
+      <div className="shell">
+        <Sidebar
+          open={sidebarOpen}
+          threads={threads}
+          activeThread={threadId}
+          activeDeck={deck}
           busy={activeRequest !== null}
-          provider={provider}
-          model={models[provider] ?? ""}
-          providers={providers}
-          proposals={proposals}
-          tier={tier}
-          onSend={send}
-          onStop={stop}
-          onProvider={selectProvider}
-          onModel={setModel}
-          onOpenProposal={(id) => {
-            setDrawerOpen(true);
-            setFocusId(id);
-          }}
-          onClear={() => setItems([])}
+          query={query}
+          onToggle={toggleSidebar}
+          onNewChat={newChat}
+          onDeck={setDeck}
+          onOpenThread={openThread}
+          onRename={renameThread}
+          onDelete={deleteThread}
+          onQuery={setQuery}
         />
-        {drawerOpen ? (
-          <CommandDrawer
-            proposals={order.map((id) => proposals[id]).filter(Boolean)}
-            outputs={outputs}
-            focusId={focusId}
-            onClose={() => setDrawerOpen(false)}
-            onClearOutput={(id) => setOutputs(({ [id]: _, ...rest }) => rest)}
-          />
-        ) : (
-          <button className="drawer-tab" onClick={() => setDrawerOpen(true)}>
-            Commands
-            {pendingApprovals > 0 && <span className="count warn">{pendingApprovals}</span>}
-          </button>
-        )}
-      </main>
-      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} onSaved={refreshProviders} />}
+        <main className={`workspace${drawerOpen ? " with-drawer" : ""}`}>
+          {activeDeck ? (
+            <DeckPanel
+              deck={activeDeck}
+              profile={hardware}
+              live={live}
+              hardwareError={hardwareError}
+              busy={activeRequest !== null}
+              onAction={(prompt) => send(prompt, { fresh: true })}
+              onWorkflow={(w) => send(w.prompt, { fresh: true, alwaysConfirm: w.alwaysConfirm })}
+              onRefresh={() => loadHardware(true)}
+            />
+          ) : (
+            <ChatPanel
+              items={items}
+              busy={activeRequest !== null}
+              provider={provider}
+              model={model}
+              catalog={catalogs[provider] ?? null}
+              providers={providers}
+              proposals={proposals}
+              tier={tier}
+              onSend={(t) => send(t)}
+              onStop={stop}
+              onProvider={selectProvider}
+              onModel={setModel}
+              onRefreshModels={() => loadCatalog(provider, true)}
+              onOpenProposal={(id) => {
+                setDrawerOpen(true);
+                setFocusId(id);
+              }}
+              onClear={newChat}
+            />
+          )}
+          {drawerOpen ? (
+            <CommandDrawer
+              proposals={order.map((id) => proposals[id]).filter(Boolean)}
+              outputs={outputs}
+              focusId={focusId}
+              onClose={() => setDrawerOpen(false)}
+              onClearOutput={(id) => setOutputs(({ [id]: _, ...rest }) => rest)}
+            />
+          ) : (
+            <button className="drawer-tab" onClick={() => setDrawerOpen(true)}>
+              Commands
+              {pendingApprovals > 0 && <span className="count warn">{pendingApprovals}</span>}
+            </button>
+          )}
+        </main>
+      </div>
+      {settingsOpen && (
+        <SettingsDialog
+          onClose={() => setSettingsOpen(false)}
+          onSaved={(s) => {
+            setSettings(s);
+            refreshProviders();
+            // Menus that depend on a key or URL may have changed.
+            for (const id of ["xai", "openai", "ollama"] as const) loadCatalog(id, true);
+          }}
+        />
+      )}
       {selfTestOpen && <SelfTestDialog onClose={() => setSelfTestOpen(false)} />}
     </div>
   );

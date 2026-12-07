@@ -11,8 +11,13 @@
 //!    - Tier 2 (Confirm): held until the user approves or rejects it in the UI;
 //!    - Tier 3 (Autonomous): run without asking, after a System Restore checkpoint.
 //! 3. **Backup.** Before any system-changing command runs (Tier 2 after approval, Tier 3),
-//!    every registry key it names is exported to a `.reg` file under
-//!    `%LOCALAPPDATA%\SovereignAI\backups`.
+//!    every registry key it names is exported to a `.reg` file, and every existing file a
+//!    write cmdlet (`Set-Content`, `Out-File`, `Copy-Item`, `Remove-Item`…) or redirection
+//!    names by absolute path is copied, under `%LOCALAPPDATA%\SovereignAI\backups\<id>`.
+//!
+//! A chat can be capped at Tier 2 ([`execute_gated`]'s `always_confirm`), so workflows
+//! such as the Gaming deck's game-config optimizer ask before every change even when
+//! Tier 3 is active.
 //!
 //! Each step is published as a `sysadmin://proposal` event so the UI can show the command's
 //! state, and its output streams on `sysadmin://output` under the proposal id.
@@ -114,7 +119,12 @@ pub async fn analyze_powershell_command(command: String) -> CommandAnalysis {
 /// Sends a command through the same gate the AI uses (handy for testing the tiers by hand).
 #[tauri::command]
 pub async fn submit_gated_command(app: AppHandle, command: String) -> GatedResult {
-    execute_gated(&app, command, "manual").await
+    execute_gated(&app, command, "manual", false).await
+}
+
+/// The tier a command runs under: `always_confirm` turns Tier 3 into Tier 2 (Tier 1 stays).
+pub fn effective_tier(tier: SafetyTier, always_confirm: bool) -> SafetyTier {
+    if always_confirm && tier == SafetyTier::Autonomous { SafetyTier::Confirm } else { tier }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -191,13 +201,13 @@ impl GatedResult {
 
 /// Runs an AI-proposed command under the active safety tier. Never panics or errors:
 /// every outcome, including "blocked" or "rejected", is described in the result.
-pub async fn execute_gated(app: &AppHandle, command: String, source: &str) -> GatedResult {
+pub async fn execute_gated(app: &AppHandle, command: String, source: &str, always_confirm: bool) -> GatedResult {
     let safety = app.state::<SafetyState>();
     let mut r = GatedResult {
         id: safety.new_id(),
         source: source.to_string(),
         command,
-        tier: safety.tier(),
+        tier: effective_tier(safety.tier(), always_confirm),
         status: ProposalStatus::Analyzing,
         read_only: None,
         reasons: Vec::new(),
@@ -234,6 +244,7 @@ pub async fn execute_gated(app: &AppHandle, command: String, source: &str) -> Ga
         r.status = ProposalStatus::BackingUp;
         publish(app, &r);
         r.notes.extend(backup_registry_keys(&analysis.registry_keys, &r.id).await);
+        r.notes.extend(backup_files(&analysis.file_paths, &r.id));
     }
 
     r.status = ProposalStatus::Running;
@@ -297,7 +308,30 @@ pub fn decide(tier: SafetyTier, read_only: bool) -> GateDecision {
 fn finish(app: &AppHandle, mut r: GatedResult, status: ProposalStatus) -> GatedResult {
     r.status = status;
     publish(app, &r);
+    audit(app, &r);
     r
+}
+
+/// Every gated command's final state goes to the audit log, whether it ran or not.
+fn audit(app: &AppHandle, r: &GatedResult) {
+    let Some(db) = app.try_state::<crate::db::Db>() else { return };
+    let name = |v: Result<serde_json::Value, serde_json::Error>| v.ok().and_then(|v| v.as_str().map(str::to_string));
+    let entry = crate::db::AuditEntry {
+        run_id: r.id.clone(),
+        source: r.source.clone(),
+        command: r.command.clone(),
+        tier: name(serde_json::to_value(r.tier)),
+        read_only: r.read_only,
+        status: name(serde_json::to_value(r.status)).unwrap_or_default(),
+        exit_code: r.outcome.as_ref().and_then(|o| o.exit_code),
+        duration_ms: r.outcome.as_ref().map(|o| o.duration_ms),
+        reasons: r.reasons.clone(),
+        notes: r.notes.clone(),
+        ..Default::default()
+    };
+    if let Err(e) = db.log_audit(&entry) {
+        eprintln!("Sovereign: could not write the audit log: {e}");
+    }
 }
 
 fn publish(app: &AppHandle, r: &GatedResult) {
@@ -334,6 +368,8 @@ pub struct CommandAnalysis {
     pub reasons: Vec<String>,
     /// Registry keys named anywhere in the script, normalized for `reg.exe`.
     pub registry_keys: Vec<String>,
+    /// Absolute file paths that write cmdlets or redirections in the script target.
+    pub file_paths: Vec<String>,
 }
 
 /// What the PowerShell parser found in a script.
@@ -345,6 +381,7 @@ struct AstReport {
     file_redirections: Vec<String>,
     assignments: Vec<String>,
     registry_paths: Vec<String>,
+    file_paths: Vec<String>,
     parse_errors: Vec<String>,
 }
 
@@ -391,8 +428,33 @@ $assignments = @(Find ([type]"$ns.AssignmentStatementAst") | Where-Object {
 $regex = '^(?i)(registry::)?(HKLM|HKCU|HKCR|HKU|HKCC|HKEY_LOCAL_MACHINE|HKEY_CURRENT_USER|HKEY_CLASSES_ROOT|HKEY_USERS|HKEY_CURRENT_CONFIG):?(\\|$)'
 $registry = @(@(Find ([type]"$ns.StringConstantExpressionAst")) + @(Find ([type]"$ns.ExpandableStringExpressionAst")) |
   ForEach-Object { $_.Value } | Where-Object { $_ -match $regex } | Select-Object -Unique)
+# Literal paths that write cmdlets and redirections target, for automatic file backups.
+# Only constant text is used; $env:X and $HOME are expanded here (no script code runs),
+# and any other variable makes the path unknowable, so it is skipped.
+$writers = @('set-content','sc','add-content','ac','out-file','clear-content','clc','copy-item','cp','cpi','copy',
+  'move-item','mv','mi','move','remove-item','rm','ri','del','erase','rd','rmdir','rename-item','ren','rni',
+  'new-item','ni','set-item','si','export-csv','export-clixml','tee-object','tee')
+function PathText($e) {
+  if ($e -is [type]"$ns.StringConstantExpressionAst") { return $e.Value }
+  if ($e -is [type]"$ns.ExpandableStringExpressionAst") {
+    $v = [regex]::Replace($e.Value, '\$\{?env:([A-Za-z0-9_]+(\(x86\))?)\}?',
+      [Text.RegularExpressions.MatchEvaluator]{ param($m) [Environment]::GetEnvironmentVariable($m.Groups[1].Value) })
+    $v = [regex]::Replace($v, '(?i)\$\{?HOME\}?(?![A-Za-z0-9_])',
+      [Text.RegularExpressions.MatchEvaluator]{ param($m) $HOME })
+    if ($v -notmatch '\$') { return $v }
+  }
+}
+$files = @(foreach ($c in (Find ([type]"$ns.CommandAst"))) {
+  $n = $c.GetCommandName()
+  if (-not $n -or $writers -notcontains $n.ToLowerInvariant()) { continue }
+  foreach ($el in @($c.CommandElements | Select-Object -Skip 1)) {
+    if ($el -is [type]"$ns.CommandParameterAst") { if ($el.Argument) { PathText $el.Argument } } else { PathText $el }
+  }
+})
+$files += @(Find ([type]"$ns.FileRedirectionAst") | Where-Object { $_.Location } | ForEach-Object { PathText $_.Location })
 [pscustomobject]@{
   commands = $commands
+  filePaths = @($files | Where-Object { $_ } | Select-Object -Unique)
   methodCalls = @(Find ([type]"$ns.InvokeMemberExpressionAst") | ForEach-Object { Short $_ })
   fileRedirections = $redirects
   assignments = $assignments
@@ -424,6 +486,7 @@ pub async fn analyze_command(command: &str) -> CommandAnalysis {
             read_only: false,
             reasons: vec![format!("Safety analysis failed ({e}); treating as system-changing.")],
             registry_keys: Vec::new(),
+            file_paths: Vec::new(),
         },
     }
 }
@@ -492,7 +555,35 @@ fn classify(report: &AstReport) -> CommandAnalysis {
     registry_keys.sort();
     registry_keys.dedup();
 
-    CommandAnalysis { read_only: reasons.is_empty(), reasons: reasons.into_iter().collect(), registry_keys }
+    let mut file_paths: Vec<String> = Vec::new();
+    for p in report.file_paths.iter().filter_map(|p| normalize_file_path(p)) {
+        if !file_paths.iter().any(|q| q.eq_ignore_ascii_case(&p)) {
+            file_paths.push(p);
+        }
+    }
+
+    CommandAnalysis {
+        read_only: reasons.is_empty(),
+        reasons: reasons.into_iter().collect(),
+        registry_keys,
+        file_paths,
+    }
+}
+
+/// Absolute file-system paths only (`C:\...`, `\\server\share\...`, or with a
+/// `FileSystem::` prefix). Relative, wildcard and registry/other-drive paths are skipped.
+fn normalize_file_path(path: &str) -> Option<String> {
+    let mut p = path.trim().trim_matches(['"', '\'']);
+    if p.len() >= 12 && p[..12].eq_ignore_ascii_case("filesystem::") {
+        p = &p[12..];
+    }
+    if p.contains(['*', '?', '[']) || p.contains('\n') {
+        return None;
+    }
+    let b = p.as_bytes();
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
+    let unc = p.starts_with(r"\\") && p.len() > 2;
+    (drive || unc).then(|| p.replace('/', "\\"))
 }
 
 /// Why this command is not read-only, or `None` if it is.
@@ -578,12 +669,11 @@ try {
 /// Creates a System Restore point, or reuses a recent attempt. Returns a note for the log.
 async fn ensure_restore_point(safety: &SafetyState) -> String {
     let mut last = safety.last_restore_point.lock().await;
-    if let Some((at, status)) = last.as_ref() {
-        if at.elapsed() < RESTORE_POINT_REUSE {
+    if let Some((at, status)) = last.as_ref()
+        && at.elapsed() < RESTORE_POINT_REUSE {
             let mins = at.elapsed().as_secs() / 60;
             return format!("Restore point: using the checkpoint attempt from {mins} min ago ({status}).");
         }
-    }
 
     let output = Mutex::new(String::new());
     let run = tokio::time::timeout(
@@ -652,6 +742,46 @@ async fn backup_registry_keys(keys: &[String], id: &str) -> Vec<String> {
             Some(k) => format!("Registry backup: {key} does not exist yet; saved parent {k} -> {}", file.display()),
             None => format!("Registry backup: {key} does not exist; nothing to save."),
         });
+    }
+    notes
+}
+
+/// Largest file copied automatically; bigger ones are noted, not copied.
+const FILE_BACKUP_MAX: u64 = 64 * 1024 * 1024;
+
+/// Copies each existing file to `backups\<id>\files\`, with a `files.txt` manifest of
+/// where each copy came from (so the user, or the AI, can restore it with Copy-Item).
+fn backup_files(paths: &[String], id: &str) -> Vec<String> {
+    backup_files_to(paths, &backup_root().join(id).join("files"))
+}
+
+fn backup_files_to(paths: &[String], dir: &std::path::Path) -> Vec<String> {
+    let mut notes = Vec::new();
+    let mut manifest = String::new();
+    for (i, path) in paths.iter().enumerate() {
+        let src = std::path::Path::new(path);
+        let note = match std::fs::metadata(src) {
+            Err(_) => format!("File backup: {path} does not exist yet; nothing to save."),
+            Ok(m) if m.is_dir() => format!("File backup: {path} is a folder; only files are copied automatically."),
+            Ok(m) if m.len() > FILE_BACKUP_MAX => {
+                format!("File backup: {path} is larger than {} MB; not copied.", FILE_BACKUP_MAX / (1024 * 1024))
+            }
+            Ok(_) => {
+                let name = src.file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
+                let dest = dir.join(format!("{}-{name}", i + 1));
+                match std::fs::create_dir_all(dir).and_then(|_| std::fs::copy(src, &dest)) {
+                    Ok(_) => {
+                        manifest.push_str(&format!("{}\t{path}\r\n", dest.display()));
+                        format!("File backup: {path} -> {}", dest.display())
+                    }
+                    Err(e) => format!("File backup FAILED for {path}: {e}"),
+                }
+            }
+        };
+        notes.push(note);
+    }
+    if !manifest.is_empty() {
+        let _ = std::fs::write(dir.join("files.txt"), format!("backup\toriginal\r\n{manifest}"));
     }
     notes
 }
@@ -753,6 +883,77 @@ mod tests {
         )
         .await;
         assert_eq!(a.registry_keys, vec![r"HKCU\Software\SovereignTest", r"HKLM\SOFTWARE\SovereignTest"]);
+    }
+
+    #[test]
+    fn always_confirm_caps_autonomous_at_confirm() {
+        assert_eq!(effective_tier(SafetyTier::Autonomous, true), SafetyTier::Confirm);
+        assert_eq!(effective_tier(SafetyTier::Autonomous, false), SafetyTier::Autonomous);
+        assert_eq!(effective_tier(SafetyTier::Confirm, true), SafetyTier::Confirm);
+        // Never loosens: Tier 1 still blocks changes.
+        assert_eq!(effective_tier(SafetyTier::ReadOnly, true), SafetyTier::ReadOnly);
+    }
+
+    #[test]
+    fn file_paths_normalize() {
+        assert_eq!(normalize_file_path(r"C:\Games\x.ini").as_deref(), Some(r"C:\Games\x.ini"));
+        assert_eq!(normalize_file_path("d:/Steam/a.cfg").as_deref(), Some(r"d:\Steam\a.cfg"));
+        assert_eq!(normalize_file_path(r"FileSystem::C:\a.json").as_deref(), Some(r"C:\a.json"));
+        assert_eq!(normalize_file_path(r"\\nas\share\b.ini").as_deref(), Some(r"\\nas\share\b.ini"));
+        for skipped in [r"x.ini", r".\x.ini", r"C:\Games\*.ini", r"HKCU:\Software\X", "Env:PATH"] {
+            assert_eq!(normalize_file_path(skipped), None, "{skipped}");
+        }
+    }
+
+    /// The game-config workflow: the parser finds the files a script writes, with
+    /// `$env:` expanded, and ignores paths it cannot know.
+    #[tokio::test]
+    async fn write_targets_are_collected_for_backup() {
+        let script = r#"
+$p = "$env:LOCALAPPDATA\SomeGame\Saved\Config\Windows\GameUserSettings.ini"
+(Get-Content -LiteralPath "$env:LOCALAPPDATA\SomeGame\Saved\Config\Windows\GameUserSettings.ini") -replace 'bUseVSync=True','bUseVSync=False' |
+  Set-Content -LiteralPath "$env:LOCALAPPDATA\SomeGame\Saved\Config\Windows\GameUserSettings.ini" -Encoding UTF8
+Copy-Item 'C:\Games\Foo\settings.json' -Destination 'C:\Games\Foo\settings.old.json'
+Set-Content -Path $p -Value 'x'
+"hi" > "$HOME\Documents\My Games\Bar\prefs.cfg"
+Get-Content 'C:\Games\ReadOnly\only-read.ini'
+"#;
+        let a = check(script, false).await;
+        let local = std::env::var("LOCALAPPDATA").unwrap();
+        let home = std::env::var("USERPROFILE").unwrap();
+        assert_eq!(
+            a.file_paths,
+            vec![
+                format!(r"{local}\SomeGame\Saved\Config\Windows\GameUserSettings.ini"),
+                r"C:\Games\Foo\settings.json".to_string(),
+                r"C:\Games\Foo\settings.old.json".to_string(),
+                format!(r"{home}\Documents\My Games\Bar\prefs.cfg"),
+            ],
+        );
+    }
+
+    #[test]
+    fn files_are_copied_with_a_manifest() {
+        let root = std::env::temp_dir().join(format!("sovereign-file-backup-{}", std::process::id()));
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let ini = src.join("GameUserSettings.ini");
+        std::fs::write(&ini, "[ScalabilityGroups]\nsg.ShadowQuality=3\n").unwrap();
+        let paths = [
+            ini.display().to_string(),
+            src.join("missing.cfg").display().to_string(),
+            src.display().to_string(),
+        ];
+        let dest = root.join("backup");
+        let notes = backup_files_to(&paths, &dest);
+        let copied = std::fs::read_to_string(dest.join("1-GameUserSettings.ini")).unwrap();
+        let manifest = std::fs::read_to_string(dest.join("files.txt")).unwrap();
+        std::fs::remove_dir_all(&root).ok();
+        assert!(copied.contains("sg.ShadowQuality=3"));
+        assert!(manifest.contains(&paths[0]), "{manifest}");
+        assert!(notes[0].starts_with("File backup: ") && notes[0].contains(" -> "), "{notes:?}");
+        assert!(notes[1].contains("does not exist yet"), "{notes:?}");
+        assert!(notes[2].contains("is a folder"), "{notes:?}");
     }
 
     #[tokio::test]

@@ -8,9 +8,12 @@
 //! - [`claude::ClaudeCode`]: the Claude Code CLI, signed in with the user's Claude account.
 //! - [`gemini::Gemini`]: Google Antigravity (`agy`) signed in with a Google account, or the
 //!   Gemini API with an API key, both with Google Search grounding.
-//! - [`openai_compat::OpenAiCompatible`]: any `/v1/chat/completions` endpoint: OpenAI,
-//!   local Ollama, LM Studio, vLLM, and so on.
+//! - [`openai_compat::OpenAiCompatible`]: any `/v1/chat/completions` endpoint: xAI (Grok),
+//!   OpenAI, local Ollama, LM Studio, vLLM, and so on.
+//!
+//! [`catalog`] builds each provider's model menu.
 
+pub mod catalog;
 pub mod claude;
 pub mod gemini;
 pub mod openai_compat;
@@ -34,8 +37,21 @@ pub type TextSink<'a> = &'a (dyn Fn(&str) + Send + Sync);
 pub enum ProviderId {
     Claude,
     Gemini,
+    Xai,
     Ollama,
     Openai,
+}
+
+impl ProviderId {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderId::Claude => "claude",
+            ProviderId::Gemini => "gemini",
+            ProviderId::Xai => "xai",
+            ProviderId::Ollama => "ollama",
+            ProviderId::Openai => "openai",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,24 +97,35 @@ pub trait AiProvider: Send + Sync {
     ) -> BoxFuture<'a, Result<String, String>>;
 }
 
-/// Builds the provider for one chat. `model` overrides the saved default when non-empty.
+/// The model a chat should use. `requested`: `None` means "the saved choice";
+/// `Some("")` means Default (Auto), even if a specific model is saved. Returns `None` for
+/// Default, so CLIs get no `--model` at all.
+pub fn resolve_model(requested: Option<&str>, saved: &str) -> Option<String> {
+    let m = requested.unwrap_or(saved).trim();
+    (!m.is_empty()).then(|| m.to_string())
+}
+
+/// Builds the provider for one chat; see [`resolve_model`] for `model`.
 pub fn build_provider(
     id: ProviderId,
     settings: &ProviderSettings,
     model: Option<String>,
     workdir: PathBuf,
 ) -> Box<dyn AiProvider> {
-    let pick = |saved: &str| {
-        model.clone().filter(|m| !m.trim().is_empty()).or_else(|| {
-            Some(saved.to_string()).filter(|m| !m.trim().is_empty())
-        })
-    };
+    let pick = |saved: &str| resolve_model(model.as_deref(), saved);
     match id {
         ProviderId::Claude => Box::new(claude::ClaudeCode { model: pick(&settings.claude_model), workdir }),
         ProviderId::Gemini => Box::new(gemini::Gemini {
             model: pick(&settings.gemini_model),
             workdir,
             api_key: settings.gemini_key(),
+        }),
+        ProviderId::Xai => Box::new(openai_compat::OpenAiCompatible {
+            id,
+            base_url: catalog::XAI_BASE_URL.into(),
+            api_key: settings.xai_key(),
+            // The API needs a model: Default means the newest flagship Grok.
+            model: pick(&settings.xai_model).or_else(|| Some(catalog::xai_auto_model())),
         }),
         ProviderId::Ollama => Box::new(openai_compat::OpenAiCompatible {
             id,
@@ -117,11 +144,10 @@ pub fn build_provider(
 
 /// Flattens a conversation into one prompt, for CLIs that take a single message.
 pub fn render_transcript(messages: &[ChatMessage]) -> String {
-    if let [only] = messages {
-        if only.role == Role::User {
+    if let [only] = messages
+        && only.role == Role::User {
             return only.content.clone();
         }
-    }
     let mut out = String::from("Conversation so far:\n\n");
     for m in messages {
         out.push_str(label(m.role));
@@ -171,6 +197,21 @@ mod tests {
 
     fn msg(role: Role, content: &str) -> ChatMessage {
         ChatMessage { role, content: content.into() }
+    }
+
+    #[test]
+    fn default_auto_overrides_a_saved_model_and_sends_none() {
+        assert_eq!(resolve_model(Some(""), "gemini-4-neon-high"), None);
+        assert_eq!(resolve_model(Some("  "), "claude-opus-5-5"), None);
+        assert_eq!(resolve_model(None, "gemini-4-neon-high").as_deref(), Some("gemini-4-neon-high"));
+        assert_eq!(resolve_model(None, ""), None);
+        assert_eq!(resolve_model(Some("grok-4.3"), "").as_deref(), Some("grok-4.3"));
+    }
+
+    #[test]
+    fn xai_default_is_a_concrete_flagship_model() {
+        let p = build_provider(ProviderId::Xai, &ProviderSettings::default(), Some(String::new()), PathBuf::new());
+        assert_eq!(p.id(), ProviderId::Xai);
     }
 
     #[test]

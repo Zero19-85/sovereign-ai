@@ -158,7 +158,28 @@ pub async fn run_powershell_stream(
     run_id: String,
     command: String,
 ) -> Result<RunOutcome, String> {
-    run_tracked(&app, &run_id, &command, None).await
+    let result = run_tracked(&app, &run_id, &command, None).await;
+    if let Some(db) = app.try_state::<crate::db::Db>() {
+        let (status, exit_code, duration_ms) = match &result {
+            Ok(o) if o.cancelled => ("cancelled", o.exit_code, Some(o.duration_ms)),
+            Ok(o) => (if o.success { "completed" } else { "failed" }, o.exit_code, Some(o.duration_ms)),
+            Err(_) => ("failed", None, None),
+        };
+        let entry = crate::db::AuditEntry {
+            run_id,
+            source: "console".into(),
+            command,
+            status: status.into(),
+            exit_code,
+            duration_ms,
+            notes: result.as_ref().err().cloned().into_iter().collect(),
+            ..Default::default()
+        };
+        if let Err(e) = db.log_audit(&entry) {
+            eprintln!("Sovereign: could not write the audit log: {e}");
+        }
+    }
+    result
 }
 
 /// Signals a running command to stop. Returns false if no such run is active.

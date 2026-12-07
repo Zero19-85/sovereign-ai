@@ -51,7 +51,8 @@ describe("App", () => {
   it("mounts with admin status, providers, the active tier and all event listeners", async () => {
     await mountApp();
     expect(screen.getByRole("radio", { name: /Confirm/ }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("Gemini")).toBeTruthy();
+    expect(screen.getAllByText("Gemini").length).toBeGreaterThan(0);
+    expect(screen.getByText("xAI Grok")).toBeTruthy();
     for (const event of Object.values(EVENTS)) {
       expect(tauri.listenerCount(event), event).toBeGreaterThan(0);
     }

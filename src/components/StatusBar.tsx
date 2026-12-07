@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TIERS, type AdminStatus, type ProviderId, type ProviderStatus, type SafetyTier } from "../lib/api";
+import { TIERS, type AdminStatus, type ProviderId, type ProviderStatus, type QuickBoxStatus, type SafetyTier } from "../lib/api";
 
 interface Props {
   admin: AdminStatus | null;
@@ -13,9 +13,11 @@ interface Props {
   onSettings: () => void;
   onSelfTest: () => void;
   onTier: (tier: SafetyTier) => void;
+  quick: QuickBoxStatus | null;
+  onToggleQuickbar: () => void;
 }
 
-const ACTION_LABEL = { signIn: "Sign in", install: "Install", start: "Start" } as const;
+const ACTION_LABEL = { signIn: "Sign in", install: "Install", start: "Start", configure: "Configure" } as const;
 
 export function StatusBar(props: Props) {
   const { admin, providers, loggingIn, active, tier } = props;
@@ -45,26 +47,36 @@ export function StatusBar(props: Props) {
                 {label && <span className="pill-detail">{label}</span>}
               </button>
               {!p.ready && p.action && (
-                <button className="pill-action" disabled={waiting} onClick={() => props.onAction(p)}>
+                <button
+                  className="pill-action"
+                  disabled={waiting}
+                  onClick={() => (p.action === "configure" ? props.onSettings() : props.onAction(p))}
+                >
                   {waiting ? "…" : ACTION_LABEL[p.action]}
-                </button>
-              )}
-              {p.id === "openai" && (
-                <button className="pill-action" onClick={props.onSettings}>
-                  Configure
                 </button>
               )}
             </div>
           );
         })}
-        <button className="icon-btn" title="Re-check providers" onClick={props.onRefresh}>
+        <button className="icon-btn" title="Re-check providers" aria-label="Re-check providers" onClick={props.onRefresh}>
           ⟳
         </button>
-        <button className="icon-btn" title="Provider settings" onClick={props.onSettings}>
+        <button className="icon-btn" title="Provider settings" aria-label="Provider settings" onClick={props.onSettings}>
           ⚙
         </button>
         <button className="icon-btn selftest-btn" title="Run the self-test" onClick={props.onSelfTest}>
           Self-test
+        </button>
+        <button
+          className={`icon-btn quickbar-btn${props.quick?.docked ? " on" : ""}`}
+          aria-pressed={!!props.quick?.docked}
+          title={
+            (props.quick?.hotkey ? `Quick Box: press ${props.quick.hotkey} anywhere. ` : props.quick?.hotkeyError ? `${props.quick.hotkeyError}. ` : "") +
+            (props.quick?.docked ? "Click to undock the quick bar." : "Click to dock the quick bar above the taskbar.")
+          }
+          onClick={props.onToggleQuickbar}
+        >
+          Quick bar{props.quick?.hotkey ? <kbd>{props.quick.hotkey}</kbd> : null}
         </button>
       </nav>
 

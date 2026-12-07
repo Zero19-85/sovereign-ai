@@ -12,11 +12,43 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Sovereign AI",
-        "width": 1100,
-        "height": 760,
-        "minWidth": 760,
-        "minHeight": 520
+        "width": 1180,
+        "height": 780,
+        "minWidth": 820,
+        "minHeight": 540,
+        "center": true,
+        "create": false
+      },
+      {
+        "label": "quickbox",
+        "title": "Sovereign Quick Box",
+        "url": "index.html",
+        "width": 720,
+        "height": 64,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "shadow": true,
+        "focus": false,
+        "windowEffects": {
+          "effects": [
+            "acrylic"
+          ],
+          "color": [
+            28,
+            28,
+            32,
+            170
+          ]
+        },
+        "create": false
       }
     ],
     "security": {

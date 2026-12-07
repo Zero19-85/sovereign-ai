@@ -1,7 +1,8 @@
 //! Saved provider configuration: `%APPDATA%\com.sovereign.ai\providers.json`.
 //!
 //! API keys are stored only as DPAPI ciphertext ([`crate::secrets`]); the decrypted values
-//! live in memory and are never sent to the UI. A plain-text `openaiApiKey` written by an
+//! live in memory and are never sent to the UI. Model fields hold the provider's model id;
+//! an empty model means **Default (Auto / Latest Flagship)**. A plain-text `openaiApiKey` written by an
 //! earlier version is encrypted and removed from the file the first time it is loaded.
 
 use std::path::PathBuf;
@@ -26,6 +27,8 @@ pub struct ProviderSettings {
     pub openai_base_url: String,
     pub openai_model: String,
     pub openai_api_key: String,
+    pub xai_model: String,
+    pub xai_api_key: String,
 }
 
 impl Default for ProviderSettings {
@@ -39,6 +42,8 @@ impl Default for ProviderSettings {
             openai_base_url: "https://api.openai.com/v1".into(),
             openai_model: String::new(),
             openai_api_key: String::new(),
+            xai_model: String::new(),
+            xai_api_key: String::new(),
         }
     }
 }
@@ -50,6 +55,13 @@ impl ProviderSettings {
             .filter(|k| !k.is_empty())
             .or_else(|| std::env::var("GEMINI_API_KEY").ok().filter(|k| !k.is_empty()))
             .or_else(|| std::env::var("GOOGLE_API_KEY").ok().filter(|k| !k.is_empty()))
+    }
+
+    /// The xAI key: the saved one, else `XAI_API_KEY`.
+    pub fn xai_key(&self) -> Option<String> {
+        Some(self.xai_api_key.clone())
+            .filter(|k| !k.is_empty())
+            .or_else(|| std::env::var("XAI_API_KEY").ok().filter(|k| !k.is_empty()))
     }
 }
 
@@ -67,6 +79,9 @@ struct DiskSettings {
     openai_model: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     openai_api_key_protected: String,
+    xai_model: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    xai_api_key_protected: String,
     /// Plain-text key from an earlier version: read for migration, never written.
     #[serde(skip_serializing)]
     openai_api_key: String,
@@ -89,11 +104,10 @@ impl SettingsState {
             .unwrap_or_default();
         let (settings, migrate) = from_disk(disk);
         let state = Self { inner: Mutex::new(settings), path };
-        if migrate {
-            if let Err(e) = state.save() {
+        if migrate
+            && let Err(e) = state.save() {
                 eprintln!("Sovereign: could not encrypt the saved API key: {e}");
             }
-        }
         state
     }
 
@@ -144,6 +158,8 @@ fn from_disk(d: DiskSettings) -> (ProviderSettings, bool) {
         openai_base_url: or_default(d.openai_base_url, &defaults.openai_base_url),
         openai_model: d.openai_model,
         openai_api_key,
+        xai_model: d.xai_model,
+        xai_api_key: decrypt(&d.xai_api_key_protected, "xAI"),
     };
     (s, migrate)
 }
@@ -160,6 +176,8 @@ fn to_disk(s: &ProviderSettings) -> Result<DiskSettings, String> {
         openai_model: s.openai_model.clone(),
         openai_api_key_protected: seal(&s.openai_api_key)?,
         openai_api_key: String::new(),
+        xai_model: s.xai_model.clone(),
+        xai_api_key_protected: seal(&s.xai_api_key)?,
     })
 }
 
@@ -175,6 +193,11 @@ pub struct ProviderSettingsView {
     pub openai_base_url: String,
     pub openai_model: String,
     pub openai_api_key_set: bool,
+    pub xai_model: String,
+    pub xai_api_key_set: bool,
+    /// `XAI_API_KEY` is set in the environment (used when no key is saved).
+    pub xai_env_key: bool,
+    pub gemini_env_key: bool,
 }
 
 /// Fields left out are unchanged; an empty key string removes that key.
@@ -189,6 +212,8 @@ pub struct ProviderSettingsPatch {
     pub openai_base_url: Option<String>,
     pub openai_model: Option<String>,
     pub openai_api_key: Option<String>,
+    pub xai_model: Option<String>,
+    pub xai_api_key: Option<String>,
 }
 
 fn view(s: &ProviderSettings) -> ProviderSettingsView {
@@ -201,6 +226,10 @@ fn view(s: &ProviderSettings) -> ProviderSettingsView {
         openai_base_url: s.openai_base_url.clone(),
         openai_model: s.openai_model.clone(),
         openai_api_key_set: !s.openai_api_key.is_empty(),
+        xai_model: s.xai_model.clone(),
+        xai_api_key_set: !s.xai_api_key.is_empty(),
+        xai_env_key: std::env::var("XAI_API_KEY").is_ok_and(|k| !k.is_empty()),
+        gemini_env_key: ["GEMINI_API_KEY", "GOOGLE_API_KEY"].iter().any(|v| std::env::var(v).is_ok_and(|k| !k.is_empty())),
     }
 }
 
@@ -230,6 +259,8 @@ pub fn save_provider_settings(
         set(&mut s.openai_base_url, patch.openai_base_url);
         set(&mut s.openai_model, patch.openai_model);
         set(&mut s.openai_api_key, patch.openai_api_key);
+        set(&mut s.xai_model, patch.xai_model);
+        set(&mut s.xai_api_key, patch.xai_api_key);
     }
     if let Err(e) = settings.save() {
         // Keep memory and disk in step: undo the change if it could not be saved.
@@ -257,16 +288,20 @@ mod tests {
             let mut s = state.inner.lock().unwrap();
             s.openai_api_key = "sk-live-abc123".into();
             s.gemini_api_key = "AIza-test-456".into();
+            s.xai_api_key = "xai-test-789".into();
+            s.xai_model = "grok-4.3".into();
         }
         state.save().unwrap();
 
         let raw = std::fs::read_to_string(&path).unwrap();
-        assert!(!raw.contains("sk-live-abc123") && !raw.contains("AIza-test-456"), "{raw}");
-        assert!(raw.contains("openaiApiKeyProtected") && raw.contains("geminiApiKeyProtected"));
+        assert!(!raw.contains("sk-live-abc123") && !raw.contains("AIza-test-456") && !raw.contains("xai-test-789"), "{raw}");
+        assert!(raw.contains("openaiApiKeyProtected") && raw.contains("geminiApiKeyProtected") && raw.contains("xaiApiKeyProtected"));
 
         let reloaded = SettingsState::load(path.clone()).get();
         assert_eq!(reloaded.openai_api_key, "sk-live-abc123");
         assert_eq!(reloaded.gemini_api_key, "AIza-test-456");
+        assert_eq!(reloaded.xai_api_key, "xai-test-789");
+        assert_eq!(reloaded.xai_model, "grok-4.3");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

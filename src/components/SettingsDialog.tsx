@@ -1,12 +1,20 @@
 import { useEffect, useState } from "react";
-import { api, type ProviderSettings, type ProviderSettingsPatch } from "../lib/api";
+import {
+  api,
+  type ModelCatalog,
+  type ProviderId,
+  type ProviderSettings,
+  type ProviderSettingsPatch,
+} from "../lib/api";
+import { GraphicsSettings } from "./GraphicsSettings";
+import { ModelPicker } from "./ModelPicker";
 
 interface Props {
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (s: ProviderSettings) => void;
 }
 
-type TextField = Exclude<keyof ProviderSettings, "openaiApiKeySet" | "geminiApiKeySet">;
+type TextField = "ollamaBaseUrl" | "openaiBaseUrl" | "openaiModel";
 
 /** A key the user may type, keep, or remove. The saved key itself is never shown. */
 interface KeyDraft {
@@ -14,20 +22,32 @@ interface KeyDraft {
   remove: boolean;
 }
 
+const EMPTY_KEY: KeyDraft = { value: "", remove: false };
+
 function keyPatch(draft: KeyDraft): string | undefined {
   if (draft.remove) return "";
   return draft.value ? draft.value : undefined;
 }
 
+const PICKED: ProviderId[] = ["claude", "gemini", "xai", "ollama"];
+
 export function SettingsDialog({ onClose, onSaved }: Props) {
   const [s, setS] = useState<ProviderSettings | null>(null);
-  const [openaiKey, setOpenaiKey] = useState<KeyDraft>({ value: "", remove: false });
-  const [geminiKey, setGeminiKey] = useState<KeyDraft>({ value: "", remove: false });
+  const [openaiKey, setOpenaiKey] = useState<KeyDraft>(EMPTY_KEY);
+  const [geminiKey, setGeminiKey] = useState<KeyDraft>(EMPTY_KEY);
+  const [xaiKey, setXaiKey] = useState<KeyDraft>(EMPTY_KEY);
+  const [catalogs, setCatalogs] = useState<Partial<Record<ProviderId, ModelCatalog>>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     api.getSettings().then(setS).catch((e) => setError(String(e)));
+    for (const id of PICKED) {
+      api
+        .modelCatalog(id)
+        .then((c) => setCatalogs((prev) => ({ ...prev, [id]: c })))
+        .catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
@@ -38,6 +58,8 @@ export function SettingsDialog({ onClose, onSaved }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const set = (patch: Partial<ProviderSettings>) => setS((prev) => (prev ? { ...prev, ...patch } : prev));
+
   const field = (key: TextField, label: string, placeholder = "") => (
     <label className="field">
       <span>{label}</span>
@@ -45,12 +67,16 @@ export function SettingsDialog({ onClose, onSaved }: Props) {
         value={s ? s[key] : ""}
         placeholder={placeholder}
         spellCheck={false}
-        onChange={(e) => {
-          const value = e.currentTarget.value;
-          setS((prev) => (prev ? { ...prev, [key]: value } : prev));
-        }}
+        onChange={(e) => set({ [key]: e.currentTarget.value })}
       />
     </label>
+  );
+
+  const picker = (id: ProviderId, key: "claudeModel" | "geminiModel" | "xaiModel" | "ollamaModel", label: string) => (
+    <div className="field">
+      <span className="field-label-text">{label}</span>
+      <ModelPicker value={s ? s[key] : ""} catalog={catalogs[id] ?? null} label={label} onChange={(v) => set({ [key]: v })} />
+    </div>
   );
 
   const save = async () => {
@@ -61,6 +87,7 @@ export function SettingsDialog({ onClose, onSaved }: Props) {
       const patch: ProviderSettingsPatch = {
         claudeModel: s.claudeModel,
         geminiModel: s.geminiModel,
+        xaiModel: s.xaiModel,
         ollamaBaseUrl: s.ollamaBaseUrl,
         ollamaModel: s.ollamaModel,
         openaiBaseUrl: s.openaiBaseUrl,
@@ -68,10 +95,11 @@ export function SettingsDialog({ onClose, onSaved }: Props) {
       };
       const ok = keyPatch(openaiKey);
       const gk = keyPatch(geminiKey);
+      const xk = keyPatch(xaiKey);
       if (ok !== undefined) patch.openaiApiKey = ok;
       if (gk !== undefined) patch.geminiApiKey = gk;
-      await api.saveSettings(patch);
-      onSaved();
+      if (xk !== undefined) patch.xaiApiKey = xk;
+      onSaved(await api.saveSettings(patch));
       onClose();
     } catch (e) {
       setError(String(e));
@@ -89,24 +117,37 @@ export function SettingsDialog({ onClose, onSaved }: Props) {
           <>
             <section>
               <h3>Claude</h3>
-              {field("claudeModel", "Default model", "CLI default (e.g. sonnet)")}
+              {picker("claude", "claudeModel", "Model")}
             </section>
             <section>
-              <h3>Gemini</h3>
+              <h3>Gemini (Google Antigravity)</h3>
               <p className="muted small">
-                Sign in with Google through the Gemini button (Antigravity CLI). An API key is used when
-                Antigravity isn't signed in; <code>GEMINI_API_KEY</code> works too.
+                Sign in with Google through the Gemini button (Antigravity CLI). The model list comes from{" "}
+                <code>agy models</code> and includes Claude models served through Antigravity. An API key is used only
+                when Antigravity isn't signed in{s.geminiEnvKey ? "; GEMINI_API_KEY is set" : ""}.
               </p>
               <div className="field-row">
-                {field("geminiModel", "Default model", "default")}
-                <KeyField label="Gemini API key" saved={s.geminiApiKeySet} draft={geminiKey} onChange={setGeminiKey} placeholder="AIza…" />
+                {picker("gemini", "geminiModel", "Model")}
+                <KeyField label="Gemini API key (fallback)" saved={s.geminiApiKeySet} draft={geminiKey} onChange={setGeminiKey} placeholder="AIza…" />
+              </div>
+            </section>
+            <section>
+              <h3>xAI (Grok)</h3>
+              <p className="muted small">
+                Uses <code>https://api.x.ai/v1</code>. Default picks the newest flagship Grok
+                {catalogs.xai?.defaultResolvesTo ? ` (now ${catalogs.xai.defaultResolvesTo})` : ""}
+                {s.xaiEnvKey ? ". XAI_API_KEY is set and is used when no key is saved." : "."}
+              </p>
+              <div className="field-row">
+                {picker("xai", "xaiModel", "Model")}
+                <KeyField label="xAI API key" saved={s.xaiApiKeySet} draft={xaiKey} onChange={setXaiKey} placeholder="xai-…" />
               </div>
             </section>
             <section>
               <h3>Ollama (local)</h3>
               <div className="field-row">
                 {field("ollamaBaseUrl", "Server URL", "http://localhost:11434")}
-                {field("ollamaModel", "Default model", "e.g. llama3.2")}
+                {picker("ollama", "ollamaModel", "Model")}
               </div>
             </section>
             <section>
@@ -120,6 +161,7 @@ export function SettingsDialog({ onClose, onSaved }: Props) {
                 <KeyField label="API key" saved={s.openaiApiKeySet} draft={openaiKey} onChange={setOpenaiKey} placeholder="sk-…" />
               </div>
             </section>
+            <GraphicsSettings />
             <p className="muted small">
               API keys are encrypted with Windows DPAPI for your Windows account before they are saved, and are
               never sent back to this window.
