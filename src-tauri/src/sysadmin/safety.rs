@@ -211,24 +211,26 @@ pub async fn execute_gated(app: &AppHandle, command: String, source: &str) -> Ga
     r.read_only = Some(analysis.read_only);
     r.reasons = analysis.reasons.clone();
 
-    if !analysis.read_only {
-        match r.tier {
-            SafetyTier::ReadOnly => return finish(app, r, ProposalStatus::Blocked),
-            SafetyTier::Confirm => {
-                r.status = ProposalStatus::AwaitingApproval;
-                publish(app, &r);
-                match wait_for_approval(&safety, &r.id).await {
-                    Some(true) => {}
-                    Some(false) => return finish(app, r, ProposalStatus::Rejected),
-                    None => return finish(app, r, ProposalStatus::Expired),
-                }
-            }
-            SafetyTier::Autonomous => {
-                r.status = ProposalStatus::BackingUp;
-                publish(app, &r);
-                r.notes.push(ensure_restore_point(&safety).await);
+    let decision = decide(r.tier, analysis.read_only);
+    match decision {
+        GateDecision::Run => {}
+        GateDecision::Block => return finish(app, r, ProposalStatus::Blocked),
+        GateDecision::AskUser => {
+            r.status = ProposalStatus::AwaitingApproval;
+            publish(app, &r);
+            match wait_for_approval(&safety, &r.id).await {
+                Some(true) => {}
+                Some(false) => return finish(app, r, ProposalStatus::Rejected),
+                None => return finish(app, r, ProposalStatus::Expired),
             }
         }
+        GateDecision::RunWithCheckpoint => {
+            r.status = ProposalStatus::BackingUp;
+            publish(app, &r);
+            r.notes.push(ensure_restore_point(&safety).await);
+        }
+    }
+    if decision != GateDecision::Run {
         r.status = ProposalStatus::BackingUp;
         publish(app, &r);
         r.notes.extend(backup_registry_keys(&analysis.registry_keys, &r.id).await);
@@ -266,6 +268,29 @@ pub async fn execute_gated(app: &AppHandle, command: String, source: &str) -> Ga
             r.notes.push(e);
             finish(app, r, ProposalStatus::Failed)
         }
+    }
+}
+
+/// What the gate does with a command, before anything runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GateDecision {
+    /// Read-only: runs in every tier.
+    Run,
+    /// Tier 1, system-changing.
+    Block,
+    /// Tier 2, system-changing: wait for the user, then back up the registry keys it names.
+    AskUser,
+    /// Tier 3, system-changing: restore point and registry backup, then run.
+    RunWithCheckpoint,
+}
+
+pub fn decide(tier: SafetyTier, read_only: bool) -> GateDecision {
+    match (read_only, tier) {
+        (true, _) => GateDecision::Run,
+        (false, SafetyTier::ReadOnly) => GateDecision::Block,
+        (false, SafetyTier::Confirm) => GateDecision::AskUser,
+        (false, SafetyTier::Autonomous) => GateDecision::RunWithCheckpoint,
     }
 }
 
@@ -655,6 +680,16 @@ fn truncate_at_char_boundary(s: &mut String, max: usize) {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tiers_gate_system_changing_commands() {
+        for tier in [SafetyTier::ReadOnly, SafetyTier::Confirm, SafetyTier::Autonomous] {
+            assert_eq!(decide(tier, true), GateDecision::Run);
+        }
+        assert_eq!(decide(SafetyTier::ReadOnly, false), GateDecision::Block);
+        assert_eq!(decide(SafetyTier::Confirm, false), GateDecision::AskUser);
+        assert_eq!(decide(SafetyTier::Autonomous, false), GateDecision::RunWithCheckpoint);
+    }
 
     #[test]
     fn registry_paths_normalize_for_reg_exe() {

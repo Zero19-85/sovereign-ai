@@ -30,7 +30,7 @@ pub const OUTPUT_EVENT: &str = "sysadmin://output";
 
 /// Hide the console window that would otherwise flash up for each child process.
 #[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Passed as `-EncodedCommand`. Sets UTF-8 output (so non-ASCII text survives the pipe),
 /// hides progress records (Windows PowerShell writes them to stderr as CLIXML when

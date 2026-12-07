@@ -1,0 +1,246 @@
+import { useEffect, useRef, useState } from "react";
+import { STATUS_LABEL, api, type Proposal, type RunOutcome } from "../lib/api";
+import type { ConsoleLine } from "../App";
+
+interface Props {
+  proposals: Proposal[];
+  outputs: Record<string, ConsoleLine[]>;
+  focusId: string | null;
+  onClose: () => void;
+  onClearOutput: (runId: string) => void;
+}
+
+interface ManualRun {
+  id: string;
+  command: string;
+  outcome: RunOutcome | null;
+  error: string | null;
+}
+
+export function CommandDrawer({ proposals, outputs, focusId, onClose, onClearOutput }: Props) {
+  const [tab, setTab] = useState<"ai" | "console">("ai");
+  const pending = proposals.filter((p) => p.status === "awaitingApproval").length;
+
+  useEffect(() => {
+    if (focusId) setTab("ai");
+  }, [focusId]);
+
+  return (
+    <aside className="drawer" aria-label="Command execution">
+      <div className="drawer-head">
+        <div className="tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "ai"} className={tab === "ai" ? "on" : ""} onClick={() => setTab("ai")}>
+            AI commands
+            {pending > 0 && <span className="count warn">{pending}</span>}
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === "console"}
+            className={tab === "console" ? "on" : ""}
+            onClick={() => setTab("console")}
+          >
+            Console
+          </button>
+        </div>
+        <button className="icon-btn" title="Hide drawer" onClick={onClose}>
+          ✕
+        </button>
+      </div>
+      {tab === "ai" ? (
+        <ProposalList proposals={proposals} outputs={outputs} focusId={focusId} />
+      ) : (
+        <ManualConsole outputs={outputs} onClearOutput={onClearOutput} />
+      )}
+    </aside>
+  );
+}
+
+function ProposalList({ proposals, outputs, focusId }: Omit<Props, "onClose" | "onClearOutput">) {
+  const focused = useRef<HTMLDivElement>(null);
+  // Block body on purpose: Chromium's scrollIntoView returns a Promise, and an effect
+  // that returns anything but a cleanup function crashes React on unmount.
+  useEffect(() => {
+    focused.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [focusId]);
+
+  if (proposals.length === 0) {
+    return (
+      <div className="drawer-empty">
+        Commands the AI proposes appear here with their safety check, approval buttons and live output.
+      </div>
+    );
+  }
+  return (
+    <div className="drawer-body">
+      {[...proposals].reverse().map((p) => (
+        <div key={p.id} ref={p.id === focusId ? focused : undefined}>
+          <ProposalCard p={p} lines={outputs[p.id] ?? []} focused={p.id === focusId} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ProposalCard({ p, lines, focused }: { p: Proposal; lines: ConsoleLine[]; focused: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const decide = async (approved: boolean) => {
+    setBusy(true);
+    try {
+      await api.resolveProposal(p.id, approved);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const live = p.status === "running" || p.status === "backingUp" || p.status === "analyzing";
+
+  return (
+    <div className={`card s-${p.status}${focused ? " focused" : ""}`}>
+      <div className="card-head">
+        <span className={`chip s-${p.status}`}>{STATUS_LABEL[p.status]}</span>
+        {p.readOnly !== null && (
+          <span className={`chip ${p.readOnly ? "ro" : "rw"}`}>{p.readOnly ? "read-only" : "changes system"}</span>
+        )}
+        {p.outcome && (
+          <span className="muted small">
+            {p.outcome.cancelled ? "cancelled" : `exit ${p.outcome.exitCode ?? "?"}`} ·{" "}
+            {(p.outcome.durationMs / 1000).toFixed(1)}s
+          </span>
+        )}
+        {p.status === "running" && (
+          <button className="link-btn" onClick={() => api.cancelRun(p.id)}>
+            Cancel
+          </button>
+        )}
+      </div>
+      <pre className="card-cmd">{p.command}</pre>
+
+      {p.reasons.length > 0 && (p.status === "awaitingApproval" || p.status === "blocked") && (
+        <ul className="reasons">
+          {p.reasons.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      )}
+
+      {p.status === "awaitingApproval" && (
+        <div className="approve-row">
+          <span className="muted small">Runs elevated. Registry keys it names are backed up first.</span>
+          <button className="ghost" disabled={busy} onClick={() => decide(false)}>
+            Reject
+          </button>
+          <button className="primary" disabled={busy} onClick={() => decide(true)}>
+            Approve &amp; run
+          </button>
+        </div>
+      )}
+
+      {p.notes.length > 0 && (
+        <ul className="notes">
+          {p.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+
+      {(lines.length > 0 || live) && (
+        <div className="card-output">
+          {lines.map((l, i) => (
+            <div key={i} className={`line ${l.kind}`}>
+              {l.text || " "}
+            </div>
+          ))}
+          {live && <div className="line running">{STATUS_LABEL[p.status]}…</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ManualConsole({ outputs, onClearOutput }: { outputs: Record<string, ConsoleLine[]>; onClearOutput: (id: string) => void }) {
+  const [command, setCommand] = useState("Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version");
+  const [runs, setRuns] = useState<ManualRun[]>([]);
+  const [active, setActive] = useState<string | null>(null);
+  const out = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (out.current) out.current.scrollTop = out.current.scrollHeight;
+  }, [outputs, runs]);
+
+  const run = async () => {
+    const script = command.trim();
+    if (!script || active) return;
+    const id = `manual-${crypto.randomUUID()}`;
+    setActive(id);
+    setRuns((r) => [...r, { id, command: script, outcome: null, error: null }]);
+    try {
+      const outcome = await api.runPowerShell(id, script);
+      setRuns((r) => r.map((x) => (x.id === id ? { ...x, outcome } : x)));
+    } catch (e) {
+      setRuns((r) => r.map((x) => (x.id === id ? { ...x, error: String(e) } : x)));
+    } finally {
+      setActive(null);
+    }
+  };
+
+  const clear = () => {
+    runs.forEach((r) => onClearOutput(r.id));
+    setRuns([]);
+  };
+
+  return (
+    <div className="console">
+      <p className="muted small console-note">
+        Commands you type here run elevated immediately. They are yours, so the AI safety tier does not apply.
+      </p>
+      <div className="console-out" ref={out}>
+        {runs.length === 0 && <span className="muted">Output streams here line by line.</span>}
+        {runs.map((r) => (
+          <div key={r.id}>
+            <div className="line command">PS&gt; {r.command}</div>
+            {(outputs[r.id] ?? []).map((l, i) => (
+              <div key={i} className={`line ${l.kind}`}>
+                {l.text || " "}
+              </div>
+            ))}
+            {r.outcome && (
+              <div className={`line ${r.outcome.success ? "meta" : "error"}`}>
+                ■ {r.outcome.cancelled ? "cancelled" : `exit code ${r.outcome.exitCode ?? "?"}`} ·{" "}
+                {(r.outcome.durationMs / 1000).toFixed(2)}s
+              </div>
+            )}
+            {r.error && <div className="line error">■ {r.error}</div>}
+          </div>
+        ))}
+        {active && <div className="line running">running…</div>}
+      </div>
+      <textarea
+        className="editor"
+        rows={3}
+        spellCheck={false}
+        value={command}
+        onChange={(e) => setCommand(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            run();
+          }
+        }}
+        placeholder="PowerShell command… (Ctrl + Enter)"
+      />
+      <div className="console-actions">
+        <button className="ghost" onClick={clear} disabled={runs.length === 0 || active !== null}>
+          Clear
+        </button>
+        {active ? (
+          <button className="danger" onClick={() => api.cancelRun(active)}>
+            Cancel
+          </button>
+        ) : (
+          <button className="primary" onClick={run} disabled={!command.trim()}>
+            Run
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
