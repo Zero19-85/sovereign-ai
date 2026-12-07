@@ -164,6 +164,7 @@ function defaults(): Record<string, Responder> {
     activeAdapter: null,
     userGpuPreference: null,
     closeToTray: true,
+    autostart: { enabled: false, command: null, otherCopy: false },
   };
   history.threads = [];
   history.messages = {};
@@ -237,6 +238,13 @@ function defaults(): Record<string, Responder> {
       return graphics;
     },
     set_close_to_tray: (a) => (graphics = { ...graphics, closeToTray: a.enabled as boolean }),
+    set_autostart: (a) =>
+      (graphics = {
+        ...graphics,
+        autostart: a.enabled
+          ? { enabled: true, command: "C:\\Program Files\\sovereign-ai\\sovereign-ai.exe", otherCopy: false }
+          : { enabled: false, command: null, otherCopy: false },
+      }),
     restart_app: () => undefined,
   };
 }

@@ -398,6 +398,22 @@ describe("App & graphics settings", () => {
     expect(box.checked).toBe(false);
   });
 
+  it("turns sign-in start on and off", async () => {
+    const section = await openSettings();
+    const box = within(section).getByRole("checkbox", { name: /Start when anyone signs in/ }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    await act(async () => {
+      fireEvent.click(box);
+    });
+    expect(lastCall("set_autostart")).toEqual({ enabled: true });
+    expect(box.checked).toBe(true);
+    await act(async () => {
+      fireEvent.click(box);
+    });
+    expect(lastCall("set_autostart")).toEqual({ enabled: false });
+    expect(box.checked).toBe(false);
+  });
+
   it("routes Sovereign to the power-saving GPU, explains a single-GPU PC, and offers a restart", async () => {
     const section = await openSettings();
     expect((within(section).getByRole("radio", { name: "Windows default" }) as HTMLInputElement).checked).toBe(true);

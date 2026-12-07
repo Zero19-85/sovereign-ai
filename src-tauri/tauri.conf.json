@@ -73,7 +73,8 @@
     "targets": ["nsis"],
     "windows": {
       "nsis": {
-        "installMode": "perMachine"
+        "installMode": "perMachine",
+        "installerHooks": "./windows/hooks.nsh"
       }
     },
     "icon": [

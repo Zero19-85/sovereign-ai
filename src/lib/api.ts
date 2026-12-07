@@ -248,6 +248,16 @@ export interface GraphicsStatus {
   /** Sovereign's UserGpuPreferences registry value, e.g. "GpuPreference=1;". */
   userGpuPreference: string | null;
   closeToTray: boolean;
+  /** The "\Sovereign AI" sign-in task. */
+  autostart: AutostartStatus;
+}
+
+export interface AutostartStatus {
+  enabled: boolean;
+  /** The program the task starts. */
+  command: string | null;
+  /** The task starts a different copy of Sovereign from this one. */
+  otherCopy: boolean;
 }
 
 export interface QuickSubmit {
@@ -323,6 +333,7 @@ export const api = {
   graphicsStatus: () => invoke<GraphicsStatus>("graphics_status"),
   setGraphicsMode: (mode: GpuMode) => invoke<GraphicsStatus>("set_graphics_mode", { mode }),
   setCloseToTray: (enabled: boolean) => invoke<GraphicsStatus>("set_close_to_tray", { enabled }),
+  setAutostart: (enabled: boolean) => invoke<GraphicsStatus>("set_autostart", { enabled }),
   restartApp: () => invoke<void>("restart_app"),
 };
 

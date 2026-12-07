@@ -60,6 +60,26 @@ export function GraphicsSettings() {
         />
         <span>Close to tray. The window's close button hides Sovereign in the notification area, where its windows stop drawing (no GPU work). Quit from the tray icon.</span>
       </label>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={g.autostart.enabled}
+          disabled={busy}
+          onChange={(e) => {
+            const enabled = e.currentTarget.checked;
+            void apply(() => api.setAutostart(enabled));
+          }}
+        />
+        <span>
+          Start when anyone signs in to Windows. Sovereign opens in the tray, elevated with no UAC prompt, for every
+          administrator account on this PC (a scheduled task, "Sovereign AI"). It can't start for standard accounts.
+        </span>
+      </label>
+      {g.autostart.otherCopy && g.autostart.command && (
+        <p className="muted small">
+          Sign-in start opens another copy of Sovereign: <code>{g.autostart.command}</code>
+        </p>
+      )}
 
       <fieldset className="gpu-modes" disabled={busy}>
         <legend>GPU for Sovereign's window</legend>

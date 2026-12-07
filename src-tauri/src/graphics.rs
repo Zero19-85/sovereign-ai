@@ -99,14 +99,23 @@ pub fn browser_args(mode: GpuMode, adapter: Option<&PreferredAdapter>) -> String
 }
 
 /// Creates the windows declared in tauri.conf.json with the saved graphics mode.
-pub fn create_windows(app: &AppHandle) -> tauri::Result<()> {
+/// With `main_hidden` (sign-in start) the main window is created hidden and parked.
+pub fn create_windows(app: &AppHandle, main_hidden: bool) -> tauri::Result<()> {
     let mode = app.try_state::<Db>().map(|db| saved_mode(&db)).unwrap_or(GpuMode::Default);
     let adapter = (mode == GpuMode::PowerSaving).then(power_saving_adapter).flatten();
     let args = browser_args(mode, adapter.as_ref());
     app.manage(GraphicsState { started_mode: mode, started_adapter: adapter.map(|a| a.name) });
 
-    for config in app.config().app.windows.clone() {
-        WebviewWindowBuilder::from_config(app, &config)?.additional_browser_args(&args).build()?;
+    for mut config in app.config().app.windows.clone() {
+        let hide = main_hidden && config.label == crate::quickbox::MAIN;
+        if hide {
+            config.visible = false;
+            config.focus = false;
+        }
+        let win = WebviewWindowBuilder::from_config(app, &config)?.additional_browser_args(&args).build()?;
+        if hide {
+            park(&win);
+        }
     }
     Ok(())
 }
@@ -253,6 +262,8 @@ pub struct GraphicsStatus {
     /// Sovereign's current `UserGpuPreferences` value, e.g. `GpuPreference=1;`.
     pub user_gpu_preference: Option<String>,
     pub close_to_tray: bool,
+    /// The sign-in task ([`crate::autostart`]).
+    pub autostart: crate::autostart::AutostartStatus,
 }
 
 fn status(app: &AppHandle) -> GraphicsStatus {
@@ -271,6 +282,7 @@ fn status(app: &AppHandle) -> GraphicsStatus {
         active_adapter,
         user_gpu_preference: exe_path().and_then(|p| read_gpu_preference(&p)),
         close_to_tray: close_to_tray(app),
+        autostart: crate::autostart::status(),
     }
 }
 
@@ -291,6 +303,12 @@ pub fn set_graphics_mode(app: AppHandle, mode: String) -> Result<GraphicsStatus,
 #[tauri::command]
 pub fn set_close_to_tray(app: AppHandle, enabled: bool) -> Result<GraphicsStatus, String> {
     app.state::<Db>().set_pref(PREF_CLOSE_TO_TRAY, if enabled { "true" } else { "false" })?;
+    Ok(status(&app))
+}
+
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<GraphicsStatus, String> {
+    crate::autostart::set_enabled(enabled)?;
     Ok(status(&app))
 }
 

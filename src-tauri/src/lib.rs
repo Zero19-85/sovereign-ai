@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod autostart;
 pub mod cli;
 pub mod db;
 pub mod graphics;
@@ -13,7 +14,6 @@ pub mod sysadmin;
 pub mod tray;
 
 use sysadmin::safety;
-use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -21,6 +21,14 @@ pub fn run() {
     if std::env::args().skip(1).any(|a| a == "--self-test") {
         std::process::exit(selftest::run_cli());
     }
+    // Installer hooks: register or delete the sign-in task, then exit.
+    for (flag, register) in [(autostart::ARG_REGISTER, true), (autostart::ARG_UNREGISTER, false)] {
+        if std::env::args().skip(1).any(|a| a == flag) {
+            std::process::exit(autostart::run_cli(register));
+        }
+    }
+    // Started by the sign-in task: stay in the tray.
+    let start_hidden = std::env::args().skip(1).any(|a| a == autostart::ARG_AUTOSTART);
 
     let (database, db_error) = db::Db::open_default();
     if let Some(e) = &db_error {
@@ -43,16 +51,20 @@ pub fn run() {
         .manage(quickbox::QuickBoxState::default())
         .manage(tray::TrayState::default())
         .manage(database)
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle();
             hardware::warm_cache(handle);
             // Windows are created here, with the saved GPU mode's WebView2 arguments.
-            graphics::create_windows(handle)?;
+            graphics::create_windows(handle, start_hidden)?;
             quickbox::setup(handle);
-            if let Err(e) = tray::setup(handle) {
+            let tray = tray::setup(handle);
+            if let Err(e) = &tray {
                 eprintln!("Sovereign: no tray icon, so closing the window quits: {e}");
             }
-            let _ = app.get_webview_window(quickbox::MAIN).map(|w| w.set_focus());
+            if !start_hidden || tray.is_err() {
+                // Normal start, or no tray to come back from: show the main window.
+                let _ = tray::show_main(handle);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -88,6 +100,7 @@ pub fn run() {
             graphics::graphics_status,
             graphics::set_graphics_mode,
             graphics::set_close_to_tray,
+            graphics::set_autostart,
             graphics::restart_app,
             selftest::run_self_test,
         ])
