@@ -74,6 +74,7 @@
     "windows": {
       "nsis": {
         "installMode": "perMachine",
+        "installerIcon": "icons/icon.ico",
         "installerHooks": "./windows/hooks.nsh"
       }
     },
