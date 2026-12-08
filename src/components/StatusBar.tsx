@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { TIERS, type AdminStatus, type ProviderId, type ProviderStatus, type QuickBoxStatus, type SafetyTier } from "../lib/api";
+import { BrandMark } from "./Icons";
 
 interface Props {
   admin: AdminStatus | null;
@@ -22,12 +24,22 @@ const ACTION_LABEL = { signIn: "Sign in", install: "Install", start: "Start", co
 export function StatusBar(props: Props) {
   const { admin, providers, loggingIn, active, tier } = props;
   const [confirmAuto, setConfirmAuto] = useState(false);
+  const [version, setVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    getVersion()
+      .then(setVersion)
+      .catch(() => {});
+  }, []);
 
   return (
     <header className="statusbar">
-      <div className="brand">
-        <span className="brand-mark" aria-hidden />
-        <span className="brand-name">Sovereign AI</span>
+      <div className="brand" title={version ? `Sovereign AI ${version}` : "Sovereign AI"}>
+        <BrandMark />
+        <span className="brand-name">
+          Sovereign <span className="brand-ai">AI</span>
+        </span>
+        {version && <span className="brand-version">{`// v${version}-CORE`}</span>}
       </div>
 
       <nav className="providers" aria-label="AI providers">

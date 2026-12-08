@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { STATUS_LABEL, api, type AuditEntry, type Proposal, type ProposalStatus, type RunOutcome } from "../lib/api";
 import { ago } from "../lib/format";
 import type { ConsoleLine } from "../App";
+import { OutputLines, PowerShellCode } from "./Code";
 
 interface Props {
   proposals: Proposal[];
@@ -9,7 +10,11 @@ interface Props {
   focusId: string | null;
   onClose: () => void;
   onClearOutput: (runId: string) => void;
+  /** Contents of the System tab. */
+  system: ReactNode;
 }
+
+type Tab = "ai" | "console" | "audit" | "system";
 
 interface ManualRun {
   id: string;
@@ -18,8 +23,8 @@ interface ManualRun {
   error: string | null;
 }
 
-export function CommandDrawer({ proposals, outputs, focusId, onClose, onClearOutput }: Props) {
-  const [tab, setTab] = useState<"ai" | "console" | "audit">("ai");
+export function CommandDrawer({ proposals, outputs, focusId, onClose, onClearOutput, system }: Props) {
+  const [tab, setTab] = useState<Tab>("ai");
   const pending = proposals.filter((p) => p.status === "awaitingApproval").length;
 
   useEffect(() => {
@@ -50,6 +55,15 @@ export function CommandDrawer({ proposals, outputs, focusId, onClose, onClearOut
           >
             Audit log
           </button>
+          <button
+            role="tab"
+            aria-selected={tab === "system"}
+            className={`sys-tab${tab === "system" ? " on" : ""}`}
+            title="System settings, theme and live telemetry"
+            onClick={() => setTab("system")}
+          >
+            <span aria-hidden>⚙</span> System
+          </button>
         </div>
         <button className="icon-btn" title="Hide drawer" aria-label="Hide drawer" onClick={onClose}>
           ✕
@@ -58,11 +72,12 @@ export function CommandDrawer({ proposals, outputs, focusId, onClose, onClearOut
       {tab === "ai" && <ProposalList proposals={proposals} outputs={outputs} focusId={focusId} />}
       {tab === "console" && <ManualConsole outputs={outputs} onClearOutput={onClearOutput} />}
       {tab === "audit" && <AuditLog />}
+      {tab === "system" && system}
     </aside>
   );
 }
 
-function ProposalList({ proposals, outputs, focusId }: Omit<Props, "onClose" | "onClearOutput">) {
+function ProposalList({ proposals, outputs, focusId }: Pick<Props, "proposals" | "outputs" | "focusId">) {
   const focused = useRef<HTMLDivElement>(null);
   // Block body on purpose: Chromium's scrollIntoView returns a Promise, and an effect
   // that returns anything but a cleanup function crashes React on unmount.
@@ -108,10 +123,10 @@ function ProposalCard({ p, lines, focused }: { p: Proposal; lines: ConsoleLine[]
           <span className={`chip ${p.readOnly ? "ro" : "rw"}`}>{p.readOnly ? "read-only" : "changes system"}</span>
         )}
         {p.outcome && (
-          <span className="muted small">
-            {p.outcome.cancelled ? "cancelled" : `exit ${p.outcome.exitCode ?? "?"}`} ·{" "}
-            {(p.outcome.durationMs / 1000).toFixed(1)}s
-          </span>
+          <>
+            <span className="chip time">{(p.outcome.durationMs / 1000).toFixed(1)}s</span>
+            <span className="muted small">{p.outcome.cancelled ? "cancelled" : `exit ${p.outcome.exitCode ?? "?"}`}</span>
+          </>
         )}
         {p.status === "running" && (
           <button className="link-btn" onClick={() => api.cancelRun(p.id)}>
@@ -119,7 +134,9 @@ function ProposalCard({ p, lines, focused }: { p: Proposal; lines: ConsoleLine[]
           </button>
         )}
       </div>
-      <pre className="card-cmd">{p.command}</pre>
+      <pre className="card-cmd">
+        <PowerShellCode text={p.command} />
+      </pre>
 
       {p.reasons.length > 0 && (p.status === "awaitingApproval" || p.status === "blocked") && (
         <ul className="reasons">
@@ -151,11 +168,7 @@ function ProposalCard({ p, lines, focused }: { p: Proposal; lines: ConsoleLine[]
 
       {(lines.length > 0 || live) && (
         <div className="card-output">
-          {lines.map((l, i) => (
-            <div key={i} className={`line ${l.kind}`}>
-              {l.text || " "}
-            </div>
-          ))}
+          <OutputLines lines={lines} />
           {live && <div className="line running">{STATUS_LABEL[p.status]}…</div>}
         </div>
       )}
@@ -203,12 +216,10 @@ function ManualConsole({ outputs, onClearOutput }: { outputs: Record<string, Con
         {runs.length === 0 && <span className="muted">Output streams here line by line.</span>}
         {runs.map((r) => (
           <div key={r.id}>
-            <div className="line command">PS&gt; {r.command}</div>
-            {(outputs[r.id] ?? []).map((l, i) => (
-              <div key={i} className={`line ${l.kind}`}>
-                {l.text || " "}
-              </div>
-            ))}
+            <div className="line command">
+              <span className="prompt">PS&gt;</span> <PowerShellCode text={r.command} />
+            </div>
+            <OutputLines lines={outputs[r.id] ?? []} />
             {r.outcome && (
               <div className={`line ${r.outcome.success ? "meta" : "error"}`}>
                 ■ {r.outcome.cancelled ? "cancelled" : `exit code ${r.outcome.exitCode ?? "?"}`} ·{" "}
@@ -243,8 +254,8 @@ function ManualConsole({ outputs, onClearOutput }: { outputs: Record<string, Con
             Cancel
           </button>
         ) : (
-          <button className="primary" onClick={run} disabled={!command.trim()}>
-            Run
+          <button className="primary" onClick={run} disabled={!command.trim()} title="Runs elevated now (Ctrl + Enter)">
+            Execute
           </button>
         )}
       </div>
@@ -298,7 +309,9 @@ function AuditLog() {
               {e.durationMs !== null ? ` · ${(e.durationMs / 1000).toFixed(1)}s` : ""}
             </span>
           </div>
-          <pre className="card-cmd">{e.command}</pre>
+          <pre className="card-cmd">
+            <PowerShellCode text={e.command} />
+          </pre>
           {e.notes.length > 0 && (
             <ul className="notes">
               {e.notes.map((n) => (

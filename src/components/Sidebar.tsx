@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ThreadSummary } from "../lib/api";
 import { DECKS, type DeckId } from "../lib/decks";
 import { ago } from "../lib/format";
+import { DeckIcon } from "./Icons";
 
 interface Props {
   open: boolean;
@@ -36,7 +37,7 @@ export function Sidebar(props: Props) {
         <button className="icon-btn" title="Show chats and workloads" aria-label="Expand sidebar" onClick={props.onToggle}>
           ☰
         </button>
-        <button className="icon-btn" title="New chat" aria-label="New chat" onClick={props.onNewChat} disabled={busy}>
+        <button className="icon-btn" title="New session" aria-label="New session" onClick={props.onNewChat} disabled={busy}>
           ＋
         </button>
         {DECKS.map((d) => (
@@ -47,7 +48,7 @@ export function Sidebar(props: Props) {
             aria-label={`${d.name} deck`}
             onClick={() => props.onDeck(d.id)}
           >
-            {d.icon}
+            <DeckIcon id={d.id} />
           </button>
         ))}
       </nav>
@@ -61,7 +62,7 @@ export function Sidebar(props: Props) {
           ☰
         </button>
         <button className="primary new-chat" onClick={props.onNewChat} disabled={busy}>
-          ＋ New chat
+          <span aria-hidden>＋</span> New session
         </button>
       </div>
 
@@ -74,8 +75,8 @@ export function Sidebar(props: Props) {
             aria-current={activeDeck === d.id ? "page" : undefined}
             onClick={() => props.onDeck(d.id)}
           >
-            <span className="deck-glyph" aria-hidden>
-              {d.icon}
+            <span className="deck-glyph">
+              <DeckIcon id={d.id} />
             </span>
             {d.name}
           </button>

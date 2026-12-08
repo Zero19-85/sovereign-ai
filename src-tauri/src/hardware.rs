@@ -7,7 +7,8 @@
 //! - **CPU, memory modules, machine and OS** come from WMI (`root\cimv2`).
 //! - **Physical disks** (NVMe / SSD / HDD, bus, health) come from the Storage WMI namespace
 //!   (`MSFT_PhysicalDisk`), and volumes are mapped to their disk through `MSFT_Partition`.
-//! - **Volumes and live metrics** (CPU load, memory in use, free space) use plain Win32 calls.
+//! - **Volumes and live metrics** (CPU load, memory in use, free space) use plain Win32 calls;
+//!   GPU load comes from the "GPU Engine" performance counters, the same source as Task Manager.
 //!
 //! Every section is probed on its own: a failure is recorded in `errors` and the rest of the
 //! profile is still returned. Probing is read-only.
@@ -118,6 +119,8 @@ pub struct VolumeInfo {
 #[serde(rename_all = "camelCase")]
 pub struct LiveMetrics {
     pub cpu_percent: f32,
+    /// Busiest GPU engine, as Task Manager shows it. None when the GPU counters are unavailable.
+    pub gpu_percent: Option<f32>,
     pub memory_load_percent: u32,
     pub memory_used_bytes: u64,
     pub memory_total_bytes: u64,
@@ -554,11 +557,108 @@ fn cpu_times() -> Option<(u64, u64)> {
     Some((t(idle), t(kernel) + t(user)))
 }
 
-/// Samples CPU load over `window`, plus memory and volume usage.
+/// Overall GPU load measured the way Task Manager does it: for each engine of each adapter
+/// (3D, copy, video encode/decode, compute…) add up every process's share over the sample
+/// window, then report the busiest engine. Read-only; nothing is installed or changed.
+#[cfg(windows)]
+struct GpuSampler {
+    query: windows_sys::Win32::System::Performance::PDH_HQUERY,
+    counter: windows_sys::Win32::System::Performance::PDH_HCOUNTER,
+}
+
+#[cfg(windows)]
+impl GpuSampler {
+    /// Opens the counters and takes the first sample (rates need two).
+    fn start() -> Option<Self> {
+        use windows_sys::Win32::System::Performance::{PdhAddEnglishCounterW, PdhCollectQueryData, PdhOpenQueryW};
+        let mut query = std::ptr::null_mut();
+        if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 {
+            return None;
+        }
+        let mut s = Self { query, counter: std::ptr::null_mut() };
+        let path: Vec<u16> = "\\GPU Engine(*)\\Utilization Percentage\0".encode_utf16().collect();
+        if unsafe { PdhAddEnglishCounterW(s.query, path.as_ptr(), 0, &mut s.counter) } != 0 {
+            return None;
+        }
+        (unsafe { PdhCollectQueryData(s.query) } == 0).then_some(s)
+    }
+
+    /// Takes the second sample and returns the busiest engine's load, 0–100.
+    fn finish(self) -> Option<f32> {
+        use windows_sys::Win32::System::Performance::{
+            PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_MORE_DATA,
+            PdhCollectQueryData, PdhGetFormattedCounterArrayW,
+        };
+        if unsafe { PdhCollectQueryData(self.query) } != 0 {
+            return None;
+        }
+        let (mut size, mut count) = (0u32, 0u32);
+        let r = unsafe { PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut size, &mut count, std::ptr::null_mut()) };
+        if r != PDH_MORE_DATA {
+            return None;
+        }
+        // `size` is in bytes and also covers the instance-name strings stored after the items.
+        let slots = (size as usize).div_ceil(std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>());
+        let mut items: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> = (0..slots).map(|_| Default::default()).collect();
+        let r = unsafe { PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut size, &mut count, items.as_mut_ptr()) };
+        if r != 0 {
+            return None;
+        }
+        let mut engines: HashMap<String, f64> = HashMap::new();
+        for item in items.iter().take(count as usize) {
+            let status = item.FmtValue.CStatus;
+            if status != PDH_CSTATUS_VALID_DATA && status != PDH_CSTATUS_NEW_DATA {
+                continue;
+            }
+            // "pid_1234_luid_0x…_0x…_phys_0_eng_3_engtype_3D": group by adapter + engine.
+            let name = unsafe { wide_str(item.szName) };
+            let engine = name.find("luid_").map_or(name.as_str(), |i| &name[i..]).to_string();
+            *engines.entry(engine).or_default() += unsafe { item.FmtValue.Anonymous.doubleValue };
+        }
+        engines.values().copied().reduce(f64::max).map(|v| v.clamp(0.0, 100.0) as f32)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for GpuSampler {
+    fn drop(&mut self) {
+        unsafe { windows_sys::Win32::System::Performance::PdhCloseQuery(self.query) };
+    }
+}
+
+/// Reads a NUL-terminated UTF-16 string.
+#[cfg(windows)]
+unsafe fn wide_str(p: *const u16) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    let mut len = 0;
+    while unsafe { *p.add(len) } != 0 {
+        len += 1;
+    }
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, len) })
+}
+
+#[cfg(not(windows))]
+struct GpuSampler;
+
+#[cfg(not(windows))]
+impl GpuSampler {
+    fn start() -> Option<Self> {
+        None
+    }
+    fn finish(self) -> Option<f32> {
+        None
+    }
+}
+
+/// Samples CPU and GPU load over `window`, plus memory and volume usage.
 pub fn live_metrics(window: Duration) -> LiveMetrics {
+    let gpu = GpuSampler::start();
     let before = cpu_times();
     std::thread::sleep(window);
     let after = cpu_times();
+    let gpu_percent = gpu.and_then(GpuSampler::finish);
     let cpu_percent = match (before, after) {
         (Some((i0, t0)), Some((i1, t1))) if t1 > t0 => {
             let busy = (t1 - t0).saturating_sub(i1 - i0);
@@ -566,7 +666,7 @@ pub fn live_metrics(window: Duration) -> LiveMetrics {
         }
         _ => 0.0,
     };
-    let mut m = LiveMetrics { cpu_percent, volumes: volumes(&HashMap::new()), ..Default::default() };
+    let mut m = LiveMetrics { cpu_percent, gpu_percent, volumes: volumes(&HashMap::new()), ..Default::default() };
     if let Some(s) = memory_status() {
         m.memory_load_percent = s.dwMemoryLoad;
         m.memory_total_bytes = s.ullTotalPhys;
@@ -796,8 +896,13 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn live_metrics_are_sane() {
+        let started = Instant::now();
         let m = live_metrics(Duration::from_millis(100));
         assert!((0.0..=100.0).contains(&m.cpu_percent));
+        if let Some(g) = m.gpu_percent {
+            assert!((0.0..=100.0).contains(&g), "gpu {g}");
+        }
+        println!("cpu {:.1}% gpu {:?} in {:?}", m.cpu_percent, m.gpu_percent, started.elapsed());
         assert!(m.memory_used_bytes > 0 && m.memory_used_bytes <= m.memory_total_bytes);
     }
 }

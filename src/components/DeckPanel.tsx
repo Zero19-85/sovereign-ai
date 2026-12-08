@@ -1,6 +1,7 @@
 import type { HardwareProfile, LiveMetrics } from "../lib/api";
 import { deckActions, deckWorkflows, type Deck, type DeckWorkflow } from "../lib/decks";
 import { bytes, percent } from "../lib/format";
+import { DeckIcon } from "./Icons";
 
 interface Props {
   deck: Deck;
@@ -19,8 +20,8 @@ export function DeckPanel({ deck, profile, live, hardwareError, busy, onAction, 
   return (
     <section className="deck" aria-label={`${deck.name} deck`}>
       <header className="deck-head">
-        <span className="deck-big" aria-hidden>
-          {deck.icon}
+        <span className="deck-big">
+          <DeckIcon id={deck.id} />
         </span>
         <div>
           <h2>{deck.name}</h2>
@@ -114,6 +115,10 @@ function RigSummary({
             </div>
           </div>
         ))}
+        {/* The busiest engine (3D, video encode…) across all GPUs, like Task Manager. */}
+        {live && live.gpuPercent !== null && live.gpuPercent !== undefined && (
+          <Gauge label="Load" value={live.gpuPercent} text={`${Math.round(live.gpuPercent)}%`} />
+        )}
       </div>
 
       <div className="rig-card">

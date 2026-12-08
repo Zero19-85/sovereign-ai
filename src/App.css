@@ -1,24 +1,77 @@
-/* Sovereign AI: Windows 11-style dark workspace. No inline styles anywhere (strict CSP). */
-:root {
-  --bg: #1c1c1c;
-  --surface: #262626;
-  --surface-2: #2e2e2e;
-  --surface-3: #363636;
-  --border: #3a3a3a;
-  --text: #f3f3f3;
-  --muted: #a3a3a3;
-  --accent: #4cc2ff;
-  --accent-ink: #00243a;
-  --ok: #6ccb5f;
-  --ok-bg: rgba(108, 203, 95, 0.14);
-  --warn: #fce100;
-  --warn-bg: rgba(252, 225, 0, 0.1);
-  --bad: #ff99a4;
-  --bad-bg: rgba(255, 99, 115, 0.14);
-  --orange: #f7a35c;
-  --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+/* Sovereign AI: command-console workspace. No inline styles anywhere (strict CSP).
+   Themes are <html data-theme="…" data-depth="deep|obsidian">; every color below is a variable,
+   so a theme only redefines tokens. Glows use static shadows; the only looping animations are
+   small (status dots, typing), and all motion stops under prefers-reduced-motion, so the look
+   stays cheap even in Sovereign's software-rendering GPU mode. */
 
-  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+/* ================= tokens ================= */
+
+:root {
+  /* Accent pair (Neon Blue is the default theme). */
+  --accent: #00e5ff;
+  --accent-2: #2979ff;
+  --accent-ink: #00141a;
+
+  /* Depth: deep black (default). */
+  --bg: #030307;
+  --panel: #06070b;
+  --surface: #0a0b11;
+  --surface-2: #0f1119;
+  --surface-3: #161925;
+  --line: #1a1d2a;
+  --code-bg: #020204;
+  --input-bg: #050609;
+
+  --text: #e6ebf5;
+  --muted: #8a93a8;
+
+  /* Status colors are fixed across themes so "needs approval" and "failed" always read the same. */
+  --ok: #2ef59a;
+  --ok-bg: rgba(46, 245, 154, 0.1);
+  --warn: #ffd60a;
+  --warn-bg: rgba(255, 214, 10, 0.1);
+  --bad: #ff5c7a;
+  --bad-bg: rgba(255, 92, 122, 0.12);
+  --orange: #ff9f43;
+  --danger: #e0244a;
+  /* Safe / in-progress states (read-only, running). Fixed so Neon Red never paints "read-only" red. */
+  --info: #4cc2ff;
+  --info-bg: rgba(76, 194, 255, 0.13);
+
+  /* Derived from the accent. */
+  --border: color-mix(in srgb, var(--accent) 13%, var(--line));
+  --border-strong: color-mix(in srgb, var(--accent) 45%, var(--line));
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --accent-faint: color-mix(in srgb, var(--accent) 7%, transparent);
+  --accent-2-soft: color-mix(in srgb, var(--accent-2) 16%, transparent);
+  --accent-text: color-mix(in srgb, var(--accent) 72%, #ffffff);
+  --glow: 0 0 16px color-mix(in srgb, var(--accent) 35%, transparent);
+  --glow-sm: 0 0 7px color-mix(in srgb, var(--accent) 50%, transparent);
+  --text-glow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+
+  /* Syntax colors (PowerShell). */
+  --syn-cmdlet: #4de8ff;
+  --syn-param: #ff79c6;
+  --syn-variable: #82a8ff;
+  --syn-string: #9dff7a;
+  --syn-number: #ffb86c;
+  --syn-comment: #5c6680;
+  --syn-keyword: #c792ff;
+  --syn-type: #5effc8;
+  --syn-operator: #ff9e64;
+  --syn-punct: #8a93a8;
+
+  /* Type: all ship with Windows 11, nothing downloaded. */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --label-case: uppercase;
+  --label-spacing: 0.1em;
+  --br-open: "[";
+  --br-close: "]";
+
+  font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.45;
   color: var(--text);
@@ -27,6 +80,134 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* ---- depth: obsidian (Deep black off) ---- */
+:root[data-depth="obsidian"] {
+  --bg: #0b0d13;
+  --panel: #0e1017;
+  --surface: #13161f;
+  --surface-2: #191c28;
+  --surface-3: #212534;
+  --line: #252a3a;
+  --code-bg: #07080d;
+  --input-bg: #0a0c11;
+}
+
+/* ---- accent themes ---- */
+:root[data-theme="neon-red"] {
+  --accent: #ff1f4b;
+  --accent-2: #ff3dbb;
+  --accent-ink: #1a0006;
+}
+
+:root[data-theme="toxic-green"] {
+  --accent: #39ff88;
+  --accent-2: #c8ff3d;
+  --accent-ink: #001a0b;
+}
+
+:root[data-theme="cyber-purple"] {
+  --accent: #b36bff;
+  --accent-2: #ff4fd8;
+  --accent-ink: #12001f;
+}
+
+:root[data-theme="deep-amber"] {
+  --accent: #ffb020;
+  --accent-2: #ff6a3d;
+  --accent-ink: #1a0f00;
+}
+
+/* ---- Synapse: ice cyan is you and the system, neural magenta is the AI ---- */
+:root[data-theme="synapse"] {
+  --accent: #7df9ff;
+  --accent-2: #ff3df2;
+  --accent-ink: #00181a;
+}
+
+:root[data-theme="synapse"][data-depth="deep"] {
+  --bg: #040309;
+  --panel: #07060f;
+  --surface: #0c0a18;
+  --surface-2: #131027;
+  --surface-3: #1b1736;
+  --line: #1f1a35;
+  --code-bg: #030208;
+  --input-bg: #06050d;
+}
+
+:root[data-theme="synapse"][data-depth="obsidian"] {
+  --bg: #0b0a17;
+  --panel: #0f0d1e;
+  --surface: #141127;
+  --surface-2: #1a1632;
+  --surface-3: #221d40;
+  --line: #2a2448;
+  --code-bg: #07060f;
+  --input-bg: #0a0916;
+}
+
+/* ---- Fluent: the calm Windows 11 dark look, no glow ---- */
+:root[data-theme="fluent"] {
+  --accent: #4cc2ff;
+  --accent-2: #8a6cff;
+  --accent-ink: #00243a;
+  --text: #f3f3f3;
+  --muted: #a3a3a3;
+  --ok: #6ccb5f;
+  --ok-bg: rgba(108, 203, 95, 0.14);
+  --warn: #fce100;
+  --bad: #ff99a4;
+  --bad-bg: rgba(255, 99, 115, 0.14);
+  --orange: #f7a35c;
+  --danger: #c42b1c;
+  --border: var(--line);
+  --border-strong: var(--accent);
+  --accent-text: var(--accent);
+  --glow: 0 0 0 transparent;
+  --glow-sm: 0 0 0 transparent;
+  --text-glow: none;
+  --sheen: 0 0 0 transparent;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --label-case: none;
+  --label-spacing: 0.02em;
+  --br-open: "";
+  --br-close: "";
+  --syn-cmdlet: #dcdcaa;
+  --syn-param: #9cdcfe;
+  --syn-variable: #9cdcfe;
+  --syn-string: #ce9178;
+  --syn-number: #b5cea8;
+  --syn-comment: #6a9955;
+  --syn-keyword: #c586c0;
+  --syn-type: #4ec9b0;
+  --syn-operator: #d4d4d4;
+  --syn-punct: #d4d4d4;
+}
+
+:root[data-theme="fluent"][data-depth="obsidian"] {
+  --bg: #1c1c1c;
+  --panel: #202020;
+  --surface: #262626;
+  --surface-2: #2e2e2e;
+  --surface-3: #363636;
+  --line: #3a3a3a;
+  --code-bg: #121212;
+  --input-bg: #161616;
+}
+
+:root[data-theme="fluent"][data-depth="deep"] {
+  --bg: #0c0c0c;
+  --panel: #111111;
+  --surface: #171717;
+  --surface-2: #1e1e1e;
+  --surface-3: #262626;
+  --line: #2c2c2c;
+  --code-bg: #070707;
+  --input-bg: #0a0a0a;
+}
+
+/* ================= base ================= */
+
 * {
   box-sizing: border-box;
 }
@@ -34,6 +215,30 @@
 body {
   margin: 0;
   overflow: hidden;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface-3));
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--accent) 45%, var(--surface-3));
 }
 
 code {
@@ -52,6 +257,10 @@ code {
   font-size: 12px;
 }
 
+.block {
+  display: block;
+}
+
 /* ---------- buttons & inputs ---------- */
 
 button {
@@ -62,10 +271,12 @@ button {
   border-radius: 6px;
   padding: 6px 14px;
   cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease, color 120ms ease;
 }
 
 button:hover:not(:disabled) {
   background: var(--surface-3);
+  border-color: var(--border-strong);
 }
 
 button:disabled {
@@ -81,25 +292,44 @@ select:focus-visible {
   outline-offset: 1px;
 }
 
+/* Primary: lit glass, not a solid slab, so it never looks like the solid red danger button. */
 .primary {
-  background: var(--accent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 24%, transparent), color-mix(in srgb, var(--accent-2) 14%, transparent));
   border-color: var(--accent);
-  color: var(--accent-ink);
+  color: var(--accent-text);
+  font-family: var(--font-display);
   font-weight: 600;
+  letter-spacing: 0.04em;
+  text-shadow: var(--text-glow);
+  box-shadow: var(--glow-sm), var(--sheen);
 }
 
 .primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 36%, transparent), color-mix(in srgb, var(--accent-2) 22%, transparent));
+  border-color: var(--accent);
+  box-shadow: var(--glow), var(--sheen);
+}
+
+:root[data-theme="fluent"] .primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+:root[data-theme="fluent"] .primary:hover:not(:disabled) {
   background: #6dcdff;
 }
 
 .danger {
-  background: #c42b1c;
-  border-color: #c42b1c;
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
   font-weight: 600;
 }
 
 .danger:hover:not(:disabled) {
-  background: #d13b2c;
+  background: color-mix(in srgb, var(--danger) 85%, #ffffff);
+  border-color: var(--danger);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--danger) 45%, transparent);
 }
 
 .ghost {
@@ -115,7 +345,10 @@ select:focus-visible {
 }
 
 .icon-btn:hover:not(:disabled) {
-  color: var(--text);
+  color: var(--accent-text);
+  background: var(--accent-faint);
+  border-color: transparent;
+  text-shadow: var(--text-glow);
 }
 
 .link-btn {
@@ -136,10 +369,25 @@ select,
 textarea {
   font: inherit;
   color: var(--text);
-  background: #161616;
+  background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 10px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--glow-sm);
+}
+
+:root[data-theme="fluent"] input:focus-visible,
+:root[data-theme="fluent"] select:focus-visible,
+:root[data-theme="fluent"] textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 textarea {
@@ -165,7 +413,7 @@ textarea {
 }
 
 .dot.off {
-  background: #6b6b6b;
+  background: #4a5063;
 }
 
 @keyframes pulse {
@@ -174,66 +422,147 @@ textarea {
   }
 }
 
-/* ---------- app frame ---------- */
+@keyframes ping {
+  from {
+    transform: scale(0.7);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+/* Shared label voice: section headers, tabs, chips. */
+
+.side-section h3,
+.rig-card h4,
+.sys-title,
+.tabs button,
+.code-head,
+.md-table th {
+  font-family: var(--font-display);
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-spacing);
+}
+
+/* ================= app frame ================= */
 
 .app {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  background: var(--bg);
 }
 
+/* Two deliberate rows at any width: brand … tier + admin on top, the provider strip below. */
 .statusbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
-  padding: 10px 16px;
-  background: #202020;
-  border-bottom: 1px solid var(--border);
+  gap: 8px 16px;
+  padding: 8px 16px;
   min-width: 0;
+  /* A thin lit seam under the header. */
+  background:
+    linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent) 30%, color-mix(in srgb, var(--accent-2) 45%, transparent) 70%, transparent) bottom / 100% 1px no-repeat,
+    var(--panel);
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  z-index: 2;
+}
+
+:root[data-theme="fluent"] .statusbar {
+  background: var(--panel);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   flex: none;
 }
 
 .brand-mark {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: linear-gradient(135deg, var(--accent), #8a6cff);
+  width: 24px;
+  height: 24px;
+  flex: none;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 70%, transparent));
+}
+
+:root[data-theme="fluent"] .brand-mark {
+  filter: none;
+}
+
+.bm-stop-a {
+  stop-color: var(--accent);
+}
+
+.bm-stop-b {
+  stop-color: var(--accent-2);
 }
 
 .brand-name {
-  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-weight: 700;
   font-size: 15px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.brand-ai {
+  color: var(--accent);
+  text-shadow: var(--text-glow);
+}
+
+.brand-version {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+:root[data-theme="fluent"] .brand-name {
+  letter-spacing: 0.02em;
+  text-transform: none;
+  font-weight: 600;
 }
 
 .providers {
+  order: 3;
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  flex: 1 1 auto;
+  flex: 1 1 100%;
   min-width: 0;
+}
+
+/* Tools (re-check, settings, self-test, quick bar) sit at the right end of the strip. */
+.providers > button:first-of-type {
+  margin-left: auto;
+}
+
+/* Inactive pills keep it short (dot + name); the full detail is in each pill's tooltip. */
+.pill:not(.active) .pill-detail {
+  display: none;
 }
 
 .pill {
   display: flex;
   align-items: center;
   flex: none;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
   border: 1px solid var(--border);
   border-radius: 999px;
   overflow: hidden;
+  box-shadow: var(--sheen);
 }
 
 .pill.active {
   border-color: var(--accent);
+  background: var(--accent-faint);
+  box-shadow: var(--glow-sm), var(--sheen);
 }
 
 .pill-main {
@@ -243,12 +572,19 @@ textarea {
   background: transparent;
   border: none;
   border-radius: 0;
-  padding: 5px 10px 5px 12px;
+  padding: 4px 10px 4px 11px;
   max-width: 220px;
 }
 
+.pill-main:hover:not(:disabled) {
+  background: var(--accent-faint);
+}
+
 .pill-name {
+  font-family: var(--font-display);
   font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.03em;
 }
 
 .pill-detail {
@@ -263,39 +599,53 @@ textarea {
   border: none;
   border-left: 1px solid var(--border);
   border-radius: 0;
-  padding: 5px 12px;
+  padding: 4px 12px;
   font-size: 12px;
   font-weight: 600;
   color: var(--accent);
   background: transparent;
 }
 
+.pill-action:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
 .tier {
   position: relative;
   display: flex;
   flex: none;
+  /* When the header wraps, keep the tier switch and admin badge together on the right. */
+  margin-left: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 999px;
   padding: 2px;
+  box-shadow: var(--sheen);
 }
 
 .tier-btn {
   display: flex;
   align-items: center;
   gap: 6px;
-  border: none;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
-  padding: 4px 10px;
+  padding: 3px 10px 3px 4px;
+  font-family: var(--font-display);
   font-size: 12px;
+  letter-spacing: 0.04em;
   color: var(--muted);
+}
+
+.tier-btn:hover:not(:disabled) {
+  border-color: transparent;
 }
 
 .tier-n {
   display: inline-grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
   font-size: 10px;
   font-weight: 700;
@@ -308,15 +658,18 @@ textarea {
 }
 
 .tier-btn.on.t-readOnly {
-  background: rgba(76, 194, 255, 0.16);
+  background: var(--info-bg);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
 }
 
 .tier-btn.on.t-confirm {
   background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
 }
 
 .tier-btn.on.t-autonomous {
-  background: rgba(247, 163, 92, 0.2);
+  background: color-mix(in srgb, var(--orange) 18%, transparent);
+  border-color: color-mix(in srgb, var(--orange) 55%, transparent);
 }
 
 .tier-btn.on .tier-n {
@@ -324,15 +677,22 @@ textarea {
 }
 
 .tier-btn.on.t-readOnly .tier-n {
-  background: var(--accent);
+  background: var(--info);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--info) 60%, transparent);
 }
 
 .tier-btn.on.t-confirm .tier-n {
   background: var(--warn);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--warn) 60%, transparent);
 }
 
 .tier-btn.on.t-autonomous .tier-n {
   background: var(--orange);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--orange) 60%, transparent);
+}
+
+:root[data-theme="fluent"] .tier-btn.on .tier-n {
+  box-shadow: none;
 }
 
 .popover {
@@ -344,8 +704,8 @@ textarea {
   padding: 14px;
   background: var(--surface-2);
   border: 1px solid var(--orange);
-  border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 18px color-mix(in srgb, var(--orange) 25%, transparent);
 }
 
 .popover p {
@@ -358,33 +718,68 @@ textarea {
   gap: 8px;
 }
 
+/* [● ADMINISTRATOR ACTIVE] */
 .admin {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
-  padding: 5px 12px;
+  padding: 4px 12px;
   border-radius: 999px;
   border: 1px solid;
+  font-family: var(--mono);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
+}
+
+.admin::before {
+  content: var(--br-open);
+  opacity: 0.6;
+  margin-right: -2px;
+}
+
+.admin::after {
+  content: var(--br-close);
+  opacity: 0.6;
+  margin-left: -2px;
 }
 
 .admin.ok {
   color: var(--ok);
   background: var(--ok-bg);
-  border-color: rgba(108, 203, 95, 0.5);
+  border-color: color-mix(in srgb, var(--ok) 50%, transparent);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--ok) 60%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--ok) 18%, transparent);
 }
 
 .admin.ok .dot {
+  position: relative;
   box-shadow: 0 0 8px var(--ok);
+}
+
+.admin.ok .dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid var(--ok);
+  animation: ping 1.8s ease-out infinite;
+}
+
+:root[data-theme="fluent"] .admin.ok {
+  text-shadow: none;
+  box-shadow: none;
+}
+
+:root[data-theme="fluent"] .admin.ok .dot::after {
+  display: none;
 }
 
 .admin.bad {
   color: var(--bad);
   background: var(--bad-bg);
-  border-color: rgba(255, 99, 115, 0.5);
+  border-color: color-mix(in srgb, var(--bad) 50%, transparent);
 }
 
 .admin.pending {
@@ -398,13 +793,13 @@ textarea {
   justify-content: space-between;
   gap: 12px;
   padding: 6px 8px 6px 16px;
-  background: rgba(76, 194, 255, 0.1);
-  border-bottom: 1px solid rgba(76, 194, 255, 0.3);
+  background: var(--accent-faint);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .notice.bad {
   background: var(--bad-bg);
-  border-bottom-color: rgba(255, 99, 115, 0.4);
+  border-bottom-color: color-mix(in srgb, var(--bad) 40%, transparent);
 }
 
 .shell {
@@ -425,7 +820,7 @@ textarea {
   grid-template-columns: minmax(380px, 1fr) minmax(360px, 460px);
 }
 
-/* ---------- chat ---------- */
+/* ================= chat ================= */
 
 .chat {
   display: flex;
@@ -443,15 +838,36 @@ textarea {
   gap: 14px;
 }
 
+/* Synapse: a faint neural dot field behind the conversation and decks. */
+:root[data-theme="synapse"] .messages,
+:root[data-theme="synapse"] .deck {
+  background-image: radial-gradient(color-mix(in srgb, var(--accent-2) 14%, transparent) 1px, transparent 1.3px);
+  background-size: 22px 22px;
+  background-attachment: local;
+}
+
 .welcome {
   margin: auto 0;
   text-align: center;
 }
 
+.welcome-mark {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 10px;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 55%, transparent));
+}
+
+:root[data-theme="fluent"] .welcome-mark {
+  filter: none;
+}
+
 .welcome h2 {
   margin: 0 0 6px;
-  font-size: 22px;
+  font-family: var(--font-display);
+  font-size: 24px;
   font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .starters {
@@ -465,7 +881,16 @@ textarea {
   text-align: left;
   padding: 12px 14px;
   background: var(--surface);
-  border-radius: 8px;
+  border-radius: 10px;
+  box-shadow: var(--sheen);
+  transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+
+.starter:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--accent);
+  box-shadow: var(--glow-sm), var(--sheen);
+  transform: translateY(-1px);
 }
 
 .msg {
@@ -477,13 +902,32 @@ textarea {
   align-self: flex-end;
   max-width: 80%;
   padding: 10px 14px;
-  background: #0f3a55;
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
   border-radius: 12px 12px 4px 12px;
   white-space: pre-wrap;
+  box-shadow: 0 0 18px -6px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
+:root[data-theme="fluent"] .msg.user {
+  background: #0f3a55;
+  border-color: transparent;
+}
+
+/* The AI's voice carries the secondary accent (vivid in Synapse). */
 .msg.assistant {
   align-self: stretch;
+  padding-left: 14px;
+  border-left: 2px solid color-mix(in srgb, var(--accent-2) 45%, transparent);
+}
+
+:root[data-theme="synapse"] .msg.assistant {
+  border-left-color: color-mix(in srgb, var(--accent-2) 75%, transparent);
+}
+
+:root[data-theme="fluent"] .msg.assistant {
+  padding-left: 0;
+  border-left: none;
 }
 
 .msg-text p {
@@ -500,38 +944,147 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
+  background: var(--code-bg);
 }
 
 .code-block.exec {
-  border-color: rgba(76, 194, 255, 0.55);
+  border-color: color-mix(in srgb, var(--accent-2) 60%, transparent);
+  box-shadow: 0 0 14px -4px color-mix(in srgb, var(--accent-2) 45%, transparent);
 }
 
 .code-head {
   padding: 4px 12px;
   font-size: 11px;
   color: var(--muted);
-  background: var(--surface-2);
-  text-transform: lowercase;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 
 .code-block.exec .code-head {
-  color: var(--accent);
-  text-transform: none;
+  color: color-mix(in srgb, var(--accent-2) 70%, #ffffff);
+  background: color-mix(in srgb, var(--accent-2) 10%, var(--surface));
 }
 
 .code-block pre {
   margin: 0;
   padding: 10px 12px;
-  background: #121212;
+  background: var(--code-bg);
   font: 13px/1.5 var(--mono);
   overflow-x: auto;
+}
+
+:root[data-theme="fluent"] .code-block.exec {
+  border-color: rgba(76, 194, 255, 0.55);
+  box-shadow: none;
+}
+
+:root[data-theme="fluent"] .code-block.exec .code-head {
+  color: var(--accent);
+  background: var(--surface-2);
+}
+
+/* PowerShell tokens */
+.tk-cmdlet {
+  color: var(--syn-cmdlet);
+  font-weight: 600;
+}
+
+.tk-param {
+  color: var(--syn-param);
+}
+
+.tk-variable {
+  color: var(--syn-variable);
+}
+
+.tk-string {
+  color: var(--syn-string);
+}
+
+.tk-number {
+  color: var(--syn-number);
+}
+
+.tk-comment {
+  color: var(--syn-comment);
+  font-style: italic;
+}
+
+.tk-keyword {
+  color: var(--syn-keyword);
+}
+
+.tk-type {
+  color: var(--syn-type);
+}
+
+.tk-operator {
+  color: var(--syn-operator);
+}
+
+.tk-punct {
+  color: var(--syn-punct);
+}
+
+/* Markdown tables in replies: cybernetic grid. */
+.md-table-wrap {
+  margin: 8px 0 12px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.md-table th,
+.md-table td {
+  padding: 6px 12px;
+  text-align: left;
+  border-right: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.md-table th:last-child,
+.md-table td:last-child {
+  border-right: none;
+}
+
+.md-table th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-text);
+  background: var(--accent-faint);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  text-shadow: var(--text-glow);
+}
+
+.md-table td {
+  border-top: 1px solid var(--border);
+}
+
+.md-table tbody tr:hover td {
+  background: var(--accent-faint);
+}
+
+.md-table .al-right {
+  text-align: right;
+}
+
+.md-table .al-center {
+  text-align: center;
 }
 
 .typing {
   display: inline-block;
   width: 36px;
   height: 10px;
-  background: radial-gradient(circle, var(--muted) 3px, transparent 4px) 0 50% / 12px 10px repeat-x;
+  background: radial-gradient(circle, var(--accent-2) 3px, transparent 4px) 0 50% / 12px 10px repeat-x;
   animation: pulse 1s ease-in-out infinite;
 }
 
@@ -539,21 +1092,27 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px;
+  padding: 6px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
+  box-shadow: var(--sheen);
 }
 
 .tool-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   text-align: left;
   background: transparent;
-  border: none;
+  border: 1px solid transparent;
   padding: 4px 6px;
   min-width: 0;
+}
+
+.tool-row:hover:not(:disabled) {
+  background: var(--accent-faint);
+  border-color: transparent;
 }
 
 .tool-row code {
@@ -569,7 +1128,7 @@ textarea {
   padding: 10px 14px;
   color: var(--bad);
   background: var(--bad-bg);
-  border: 1px solid rgba(255, 99, 115, 0.4);
+  border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
   border-radius: 8px;
   white-space: pre-wrap;
 }
@@ -583,7 +1142,7 @@ textarea {
 .composer {
   padding: 10px max(20px, calc((100% - 820px) / 2)) 16px;
   border-top: 1px solid var(--border);
-  background: #202020;
+  background: var(--panel);
 }
 
 .composer-bar {
@@ -591,9 +1150,6 @@ textarea {
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
-}
-
-.composer-bar {
   flex-wrap: wrap;
   row-gap: 6px;
 }
@@ -609,25 +1165,29 @@ textarea {
   white-space: nowrap;
 }
 
-
 .tier-hint {
   margin-left: auto;
+  font-family: var(--font-display);
   font-size: 12px;
+  letter-spacing: 0.03em;
   padding: 2px 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
 }
 
 .tier-hint.t-readOnly {
-  color: var(--accent);
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 40%, transparent);
 }
 
 .tier-hint.t-confirm {
   color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
 }
 
 .tier-hint.t-autonomous {
   color: var(--orange);
+  border-color: color-mix(in srgb, var(--orange) 45%, transparent);
 }
 
 .composer-warn {
@@ -642,25 +1202,64 @@ textarea {
 .composer-row {
   display: flex;
   gap: 8px;
+  padding: 4px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 0 20px -8px color-mix(in srgb, var(--accent) 45%, transparent), var(--sheen);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.composer-row:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--glow), var(--sheen);
 }
 
 .composer-row textarea {
   flex: 1;
+  padding: 8px 10px;
+  background: transparent;
+  border: none;
+}
+
+.composer-row textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+:root[data-theme="fluent"] .composer-row {
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+:root[data-theme="fluent"] .composer-row textarea {
+  background: var(--input-bg);
+  border: 1px solid var(--border);
   padding: 10px 12px;
 }
 
 .send {
-  min-width: 80px;
+  min-width: 92px;
+  border-radius: 9px;
+  text-transform: var(--label-case);
 }
 
-/* ---------- command drawer ---------- */
+.send-arrow {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 11px;
+}
+
+/* ================= command drawer ================= */
 
 .drawer {
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  background: #202020;
+  background: var(--panel);
   border-left: 1px solid var(--border);
 }
 
@@ -669,24 +1268,29 @@ textarea {
   border-radius: 0;
   border: none;
   border-left: 1px solid var(--border);
-  background: #202020;
+  background: var(--panel);
   padding: 16px 8px;
   display: flex;
   align-items: center;
   gap: 8px;
+  font-family: var(--font-display);
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-spacing);
+  font-size: 12px;
 }
 
 .drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 8px 0 12px;
+  padding: 6px 6px 0 8px;
   border-bottom: 1px solid var(--border);
 }
 
 .tabs {
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .tabs button {
@@ -697,13 +1301,21 @@ textarea {
   border: none;
   border-bottom: 2px solid transparent;
   border-radius: 0;
-  padding: 8px 10px;
+  padding: 8px 8px;
+  font-size: 12px;
+  white-space: nowrap;
   color: var(--muted);
 }
 
-.tabs button.on {
+.tabs button:hover:not(:disabled) {
+  background: transparent;
   color: var(--text);
+}
+
+.tabs button.on {
+  color: var(--accent-text);
   border-bottom-color: var(--accent);
+  text-shadow: var(--text-glow);
 }
 
 .count {
@@ -719,6 +1331,7 @@ textarea {
 .count.warn {
   background: var(--warn);
   color: #111;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 55%, transparent);
 }
 
 .drawer-empty {
@@ -739,17 +1352,28 @@ textarea {
   padding: 10px 12px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-left: 2px solid color-mix(in srgb, var(--accent-2) 55%, var(--line));
+  border-radius: 10px;
+  box-shadow: var(--sheen);
 }
 
 .card.s-awaitingApproval {
   border-color: var(--warn);
-  box-shadow: 0 0 0 1px rgba(252, 225, 0, 0.25);
+  box-shadow: 0 0 0 1px rgba(255, 214, 10, 0.2), 0 0 18px -4px rgba(255, 214, 10, 0.35);
 }
 
 .card.focused {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+:root[data-theme="fluent"] .card {
+  border-left-width: 1px;
+  border-left-color: var(--border);
+}
+
+:root[data-theme="fluent"] .card.s-awaitingApproval {
+  border-color: var(--warn);
 }
 
 .card-head {
@@ -760,19 +1384,46 @@ textarea {
   margin-bottom: 8px;
 }
 
+/* Execution chips: [DONE] [RUNNING] … */
 .chip {
   padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: var(--label-case);
   white-space: nowrap;
   background: var(--surface-3);
   color: var(--muted);
+  border: 1px solid transparent;
+}
+
+.chip[class*=" s-"]::before {
+  content: var(--br-open);
+  opacity: 0.55;
+  margin-right: 1px;
+}
+
+.chip[class*=" s-"]::after {
+  content: var(--br-close);
+  opacity: 0.55;
+  margin-left: 1px;
+}
+
+:root[data-theme="fluent"] .chip {
+  font-family: var(--font-ui);
+  border-radius: 999px;
+  letter-spacing: 0;
+  font-weight: 600;
+  font-size: 11px;
 }
 
 .chip.s-completed {
   color: var(--ok);
   background: var(--ok-bg);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+  text-shadow: 0 0 6px color-mix(in srgb, var(--ok) 55%, transparent);
 }
 
 .chip.s-failed,
@@ -781,30 +1432,45 @@ textarea {
 .chip.s-expired {
   color: var(--bad);
   background: var(--bad-bg);
+  border-color: color-mix(in srgb, var(--bad) 35%, transparent);
 }
 
 .chip.s-awaitingApproval {
   color: #111;
   background: var(--warn);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 50%, transparent);
 }
 
 .chip.s-running,
 .chip.s-backingUp,
 .chip.s-analyzing {
-  color: var(--accent);
-  background: rgba(76, 194, 255, 0.14);
+  color: var(--info);
+  background: var(--info-bg);
+  border-color: color-mix(in srgb, var(--info) 35%, transparent);
+}
+
+.chip.time {
+  color: color-mix(in srgb, var(--accent-2) 70%, #ffffff);
+  background: transparent;
+  border-color: color-mix(in srgb, var(--accent-2) 45%, transparent);
+  text-transform: none;
+}
+
+:root[data-theme="fluent"] .chip.s-completed {
+  text-shadow: none;
+  border-color: transparent;
 }
 
 .chip.ro {
-  color: var(--accent);
+  color: var(--info);
   background: transparent;
-  border: 1px solid rgba(76, 194, 255, 0.4);
+  border: 1px solid color-mix(in srgb, var(--info) 40%, transparent);
 }
 
 .chip.rw {
   color: var(--orange);
   background: transparent;
-  border: 1px solid rgba(247, 163, 92, 0.5);
+  border: 1px solid color-mix(in srgb, var(--orange) 50%, transparent);
 }
 
 .card-head .link-btn {
@@ -814,7 +1480,8 @@ textarea {
 .card-cmd {
   margin: 0;
   padding: 8px 10px;
-  background: #121212;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
   border-radius: 6px;
   font: 12.5px/1.5 var(--mono);
   white-space: pre-wrap;
@@ -852,7 +1519,8 @@ textarea {
   max-height: 260px;
   overflow: auto;
   padding: 8px 10px;
-  background: #0c0c0c;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
   border-radius: 6px;
   font: 12px/1.5 var(--mono);
 }
@@ -868,8 +1536,14 @@ textarea {
 }
 
 .line.command {
-  color: var(--accent);
+  color: var(--text);
   margin-top: 6px;
+}
+
+.line .prompt {
+  color: var(--accent);
+  font-weight: 700;
+  text-shadow: var(--text-glow);
 }
 
 .line.meta {
@@ -878,6 +1552,26 @@ textarea {
 
 .line.running {
   color: var(--muted);
+}
+
+/* PowerShell table output: header and its ---- rule. */
+.line.th {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.line.rule {
+  color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* Table rows keep their columns; the output box scrolls sideways instead of wrapping them. */
+.line.th,
+.line.rule,
+.line.tr {
+  white-space: pre;
+  overflow-wrap: normal;
+  width: max-content;
+  min-width: 100%;
 }
 
 .console {
@@ -898,14 +1592,15 @@ textarea {
   min-height: 0;
   overflow: auto;
   padding: 8px 10px;
-  background: #0c0c0c;
+  background: var(--code-bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   font: 12.5px/1.5 var(--mono);
 }
 
 .console .editor {
   font: 12.5px/1.5 var(--mono);
+  background: var(--code-bg);
 }
 
 .console-actions {
@@ -914,7 +1609,231 @@ textarea {
   gap: 8px;
 }
 
-/* ---------- settings dialog ---------- */
+/* ---------- drawer › system ---------- */
+
+.sys-tab {
+  margin-left: 2px;
+}
+
+.drawer-body.system {
+  gap: 10px;
+}
+
+.sys-section {
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--sheen);
+}
+
+.sys-section > section > h3,
+.sys-title {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-text);
+  text-shadow: var(--text-glow);
+}
+
+.sys-section p {
+  margin: 4px 0 8px;
+}
+
+.sys-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+
+.hotkey-actions {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+
+.hotkey-rec {
+  min-width: 120px;
+  padding: 2px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent-text);
+  border: 1px dashed var(--accent);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  box-shadow: var(--glow-sm);
+  animation: rec-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes rec-pulse {
+  50% {
+    border-color: var(--border-strong);
+  }
+}
+
+.sys-row .tier-hint {
+  margin-left: 0;
+}
+
+.sys-value {
+  font-weight: 600;
+}
+
+.themes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.theme-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  text-align: left;
+  background: var(--surface-2);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.theme-card.on {
+  border-color: var(--accent);
+  background: var(--accent-faint);
+  box-shadow: var(--glow-sm);
+}
+
+.theme-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.theme-name {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.theme-tag {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Each swatch shows its own theme, whatever theme is active. */
+.swatch {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+[data-swatch="neon-blue"] .swatch {
+  background: linear-gradient(135deg, #00e5ff, #2979ff);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.5);
+}
+
+[data-swatch="neon-red"] .swatch {
+  background: linear-gradient(135deg, #ff1f4b, #ff3dbb);
+  box-shadow: 0 0 10px rgba(255, 31, 75, 0.5);
+}
+
+[data-swatch="toxic-green"] .swatch {
+  background: linear-gradient(135deg, #39ff88, #c8ff3d);
+  box-shadow: 0 0 10px rgba(57, 255, 136, 0.45);
+}
+
+[data-swatch="cyber-purple"] .swatch {
+  background: linear-gradient(135deg, #b36bff, #ff4fd8);
+  box-shadow: 0 0 10px rgba(179, 107, 255, 0.5);
+}
+
+[data-swatch="deep-amber"] .swatch {
+  background: linear-gradient(135deg, #ffb020, #ff6a3d);
+  box-shadow: 0 0 10px rgba(255, 176, 32, 0.45);
+}
+
+[data-swatch="synapse"] .swatch {
+  background: linear-gradient(135deg, #7df9ff 0 48%, #ff3df2 52% 100%);
+  box-shadow: 0 0 10px rgba(255, 61, 242, 0.45);
+}
+
+[data-swatch="fluent"] .swatch {
+  background: linear-gradient(135deg, #2e2e2e 0 50%, #4cc2ff 50% 100%);
+}
+
+/* Toggle switch: a real checkbox (role="switch") with a drawn track. */
+.switch-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 4px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.switch-row input {
+  position: absolute;
+  opacity: 0;
+  width: 34px;
+  height: 18px;
+  margin: 0;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.switch-row input:checked + .switch {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: var(--glow-sm);
+}
+
+.switch-row input:checked + .switch::after {
+  transform: translateX(16px);
+  background: var(--accent);
+}
+
+.switch-row input:focus-visible + .switch {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.gauge.mini {
+  grid-template-columns: 56px 1fr auto;
+}
+
+/* ================= settings dialog ================= */
 
 .modal-backdrop {
   position: fixed;
@@ -922,7 +1841,7 @@ textarea {
   z-index: 50;
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(0, 0, 0, 0.65);
 }
 
 .modal {
@@ -931,21 +1850,26 @@ textarea {
   overflow-y: auto;
   padding: 20px 22px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7), var(--glow);
 }
 
 .modal h2 {
   margin: 0 0 8px;
+  font-family: var(--font-display);
   font-size: 18px;
   font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 .modal h3 {
   margin: 16px 0 4px;
+  font-family: var(--font-display);
   font-size: 13px;
   font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--accent-text);
 }
 
 .modal section p {
@@ -971,7 +1895,7 @@ textarea {
   gap: 10px;
 }
 
-/* Settings › App & graphics */
+/* System › Startup & graphics */
 .check-row {
   display: flex;
   align-items: flex-start;
@@ -984,6 +1908,7 @@ textarea {
 .check-row input {
   margin-top: 2px;
   flex: none;
+  accent-color: var(--accent);
 }
 
 .gpu-modes {
@@ -1015,6 +1940,10 @@ textarea {
   font-size: 12px;
 }
 
+.check input {
+  accent-color: var(--accent);
+}
+
 .error-text {
   color: var(--bad);
 }
@@ -1026,7 +1955,7 @@ textarea {
   margin-top: 16px;
 }
 
-/* ---------- crash screen ---------- */
+/* ================= crash screen ================= */
 
 .crash {
   max-width: 640px;
@@ -1041,20 +1970,22 @@ textarea {
 
 .crash pre {
   padding: 10px 12px;
-  background: #121212;
+  background: var(--code-bg);
   border-radius: 6px;
   font: 12.5px/1.5 var(--mono);
   white-space: pre-wrap;
   color: #ff8a80;
 }
 
-/* ---------- self-test ---------- */
+/* ================= self-test ================= */
 
 .selftest-btn {
   font-size: 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 4px 10px;
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
 }
 
 .selftest-summary {
@@ -1120,7 +2051,7 @@ textarea {
   gap: 4px;
 }
 
-/* ---------- model picker ---------- */
+/* ================= model picker ================= */
 
 .model-picker {
   display: inline-flex;
@@ -1161,7 +2092,7 @@ textarea {
   color: var(--muted);
 }
 
-/* ---------- sidebar ---------- */
+/* ================= sidebar ================= */
 
 .sidebar {
   display: flex;
@@ -1169,7 +2100,7 @@ textarea {
   width: 248px;
   flex: none;
   min-height: 0;
-  background: #1f1f1f;
+  background: var(--panel);
   border-right: 1px solid var(--border);
   padding: 10px 8px;
   gap: 14px;
@@ -1191,15 +2122,41 @@ textarea {
 .new-chat {
   flex: 1;
   padding: 6px 10px;
+  text-transform: var(--label-case);
+  font-size: 13px;
 }
 
 .side-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0 6px 6px;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--muted);
+}
+
+.side-section h3::before {
+  content: "";
+  width: 2px;
+  height: 10px;
+  background: var(--accent);
+  box-shadow: var(--glow-sm);
+}
+
+:root[data-theme="fluent"] .side-section h3::before {
+  display: none;
+}
+
+.deck-svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.deck-svg .fill {
+  fill: currentColor;
+  stroke: none;
 }
 
 .deck-link {
@@ -1214,15 +2171,37 @@ textarea {
   margin-bottom: 2px;
 }
 
-.deck-link.on,
-.deck-icon.on {
+.deck-link:hover:not(:disabled) {
   background: var(--surface-2);
-  border-color: var(--accent);
+  border-color: transparent;
+}
+
+.deck-glyph,
+.deck-icon {
+  color: var(--accent);
 }
 
 .deck-glyph {
-  width: 20px;
-  text-align: center;
+  display: grid;
+  place-items: center;
+  width: 22px;
+}
+
+.deck-glyph .deck-svg,
+.deck-icon .deck-svg {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 60%, transparent));
+}
+
+:root[data-theme="fluent"] .deck-glyph .deck-svg,
+:root[data-theme="fluent"] .deck-icon .deck-svg {
+  filter: none;
+}
+
+.deck-link.on,
+.deck-icon.on {
+  background: var(--accent-faint);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  box-shadow: inset 0 0 12px -4px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .side-section.history {
@@ -1255,16 +2234,19 @@ textarea {
   position: relative;
   display: flex;
   align-items: center;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  margin-bottom: 2px;
 }
 
-.thread:hover,
-.thread.on {
+.thread:hover {
   background: var(--surface-2);
 }
 
 .thread.on {
-  box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent), 0 0 12px -6px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 .thread-main {
@@ -1293,6 +2275,7 @@ textarea {
 
 .thread-meta {
   font-size: 11px;
+  font-family: var(--mono);
   color: var(--muted);
 }
 
@@ -1323,7 +2306,7 @@ textarea {
   padding: 5px 8px;
 }
 
-/* ---------- workload decks ---------- */
+/* ================= workload decks ================= */
 
 .deck {
   overflow-y: auto;
@@ -1340,8 +2323,10 @@ textarea {
 
 .deck-head h2 {
   margin: 0;
-  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font-display);
   font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: var(--label-case);
 }
 
 .deck-head p {
@@ -1349,14 +2334,31 @@ textarea {
 }
 
 .deck-big {
-  font-size: 30px;
   width: 52px;
   height: 52px;
   display: grid;
   place-items: center;
+  flex: none;
   border-radius: 12px;
+  color: var(--accent);
+  background: var(--accent-faint);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: var(--glow-sm), var(--sheen);
+}
+
+.deck-big .deck-svg {
+  width: 30px;
+  height: 30px;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 70%, transparent));
+}
+
+:root[data-theme="fluent"] .deck-big {
   background: var(--surface-2);
-  border: 1px solid var(--border);
+  border-color: var(--border);
+}
+
+:root[data-theme="fluent"] .deck-big .deck-svg {
+  filter: none;
 }
 
 .rig {
@@ -1371,15 +2373,16 @@ textarea {
   padding: 14px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .rig-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 12px;
   min-width: 0;
+  box-shadow: var(--sheen);
 }
 
 .rig-card.wide {
@@ -1390,9 +2393,7 @@ textarea {
   margin: 0 0 6px;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
+  color: var(--accent-text);
 }
 
 .rig-main {
@@ -1470,42 +2471,47 @@ textarea {
 }
 
 .gauge-text {
+  font-family: var(--mono);
+  font-size: 11.5px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 meter {
   width: 100%;
-  height: 8px;
-  border-radius: 4px;
+  height: 6px;
+  border-radius: 3px;
   background: var(--surface-3);
 }
 
 meter::-webkit-meter-bar {
   background: var(--surface-3);
   border: none;
-  border-radius: 4px;
-  height: 8px;
+  border-radius: 3px;
+  height: 6px;
 }
 
 meter::-webkit-meter-optimum-value {
-  background: var(--accent);
-  border-radius: 4px;
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+  border-radius: 3px;
+  box-shadow: var(--glow-sm);
 }
 
 meter::-webkit-meter-suboptimum-value {
   background: var(--warn);
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 meter::-webkit-meter-even-less-good-value {
   background: var(--bad);
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 .deck-sub {
   margin: 0 0 10px;
+  font-family: var(--font-display);
   font-size: 14px;
+  letter-spacing: 0.04em;
 }
 
 /* Featured deck workflow (Gaming: game-config optimizer) */
@@ -1513,8 +2519,9 @@ meter::-webkit-meter-even-less-good-value {
   margin: 0 0 18px;
   padding: 14px 16px;
   border: 1px solid var(--accent);
-  border-radius: 10px;
-  background: linear-gradient(135deg, rgba(76, 194, 255, 0.1), var(--surface) 60%);
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface) 60%);
+  box-shadow: var(--glow), var(--sheen);
 }
 
 .workflow-head {
@@ -1531,7 +2538,9 @@ meter::-webkit-meter-even-less-good-value {
 
 .workflow-head h3 {
   margin: 0 0 2px;
+  font-family: var(--font-display);
   font-size: 15px;
+  letter-spacing: 0.03em;
 }
 
 .workflow-head .tier-hint {
@@ -1559,13 +2568,16 @@ meter::-webkit-meter-even-less-good-value {
   gap: 3px;
   text-align: left;
   padding: 12px 14px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--surface);
-  transition: border-color 120ms ease, transform 120ms ease;
+  box-shadow: var(--sheen);
+  transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
 }
 
 .deck-action:hover:not(:disabled) {
+  background: var(--surface-2);
   border-color: var(--accent);
+  box-shadow: var(--glow-sm), var(--sheen);
   transform: translateY(-1px);
 }
 
@@ -1573,7 +2585,7 @@ meter::-webkit-meter-even-less-good-value {
   margin-top: 14px;
 }
 
-/* ---------- status bar: quick bar ---------- */
+/* ================= status bar: quick bar ================= */
 
 .quickbar-btn {
   display: inline-flex;
@@ -1590,14 +2602,14 @@ kbd {
   font-family: var(--mono);
   font-size: 11px;
   padding: 0 5px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
   border-radius: 4px;
   background: var(--surface-3);
-  color: var(--text);
+  color: var(--accent-text);
 }
 
-/* ---------- audit log ---------- */
+/* ================= audit log ================= */
 
 .audit-head {
   display: flex;
@@ -1611,7 +2623,7 @@ kbd {
   border-bottom: 1px solid var(--border);
 }
 
-/* ---------- expanding from the Quick Box ---------- */
+/* ================= expanding from the Quick Box ================= */
 
 .app.expanding {
   animation: sovereign-expand 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -1628,7 +2640,7 @@ kbd {
   }
 }
 
-/* ---------- Quick Box window (transparent, acrylic backdrop from Windows) ---------- */
+/* ================= Quick Box window (transparent, acrylic backdrop from Windows) ================= */
 
 html.qb-window,
 html.qb-window body {
@@ -1645,16 +2657,17 @@ html.qb-window #root {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 10px 0 16px;
-  background: rgba(32, 32, 36, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 8px;
-  transition: background 160ms ease, transform 220ms ease, opacity 220ms ease;
+  padding: 0 10px 0 14px;
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, rgba(255, 255, 255, 0.06));
+  border-radius: 10px;
+  transition: background 160ms ease, transform 220ms ease, opacity 220ms ease, border-color 160ms ease;
 }
 
 .quickbox:focus-within {
-  background: rgba(32, 32, 36, 0.68);
-  border-color: rgba(76, 194, 255, 0.45);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow: inset 0 0 18px -8px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 .quickbox.expanding {
@@ -1663,12 +2676,10 @@ html.qb-window #root {
 }
 
 .qb-mark {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   flex: none;
-  border-radius: 6px;
-  background: linear-gradient(135deg, var(--accent), #8a6cff);
-  box-shadow: 0 0 14px rgba(76, 194, 255, 0.35);
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 65%, transparent));
 }
 
 .qb-input {
@@ -1684,10 +2695,11 @@ html.qb-window #root {
 
 .qb-input:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 
 .qb-input::placeholder {
-  color: rgba(243, 243, 243, 0.55);
+  color: rgba(230, 235, 245, 0.5);
 }
 
 .qb-decks {
@@ -1705,20 +2717,34 @@ html.qb-window #root {
   border: 1px solid transparent;
   border-radius: 6px;
   font-size: 15px;
+  color: var(--text);
 }
 
 .qb-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--accent);
+  background: var(--accent-faint);
+  border-color: transparent;
 }
 
 .qb-btn.on {
-  background: rgba(76, 194, 255, 0.16);
-  border-color: rgba(76, 194, 255, 0.5);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
 }
 
 .qb-sep {
   width: 1px;
   height: 22px;
-  background: rgba(255, 255, 255, 0.12);
+  background: color-mix(in srgb, var(--accent) 25%, rgba(255, 255, 255, 0.1));
   margin: 0 2px;
+}
+
+/* ================= accessibility ================= */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

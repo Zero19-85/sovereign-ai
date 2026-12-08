@@ -10,6 +10,7 @@ import { QuickBox } from "./components/QuickBox";
 import { EVENTS, QUICKBOX_EVENTS, type HardwareProfile } from "./lib/api";
 import { deckActions, deckWorkflows } from "./lib/decks";
 import { HARDWARE, history, invokeSpy, tauri } from "./test/tauri";
+import { command } from "./test/match";
 
 async function mountApp() {
   render(
@@ -372,19 +373,18 @@ describe("Audit log", () => {
     ]);
     await mountApp();
     fireEvent.click(screen.getByRole("tab", { name: "Audit log" }));
-    expect(await screen.findByText("Stop-Service Spooler")).toBeTruthy();
-    expect(screen.getByText("Rejected")).toBeTruthy();
-    expect(screen.getByText("AI")).toBeTruthy();
+    expect(await screen.findByText(command("Stop-Service Spooler"))).toBeTruthy();
+    const drawer = screen.getByRole("complementary", { name: "Command execution" });
+    expect(within(drawer).getByText("Rejected")).toBeTruthy();
+    expect(within(drawer).getByText("AI")).toBeTruthy();
   });
 });
 
-describe("App & graphics settings", () => {
+describe("Startup & graphics settings (drawer › System)", () => {
   async function openSettings() {
     await mountApp();
-    const pill = screen.getByText("xAI Grok").closest(".pill") as HTMLElement;
-    fireEvent.click(within(pill).getByRole("button", { name: "Configure" }));
-    const dialog = await screen.findByRole("dialog", { name: "Provider settings" });
-    return within(dialog).findByRole("region", { name: "App and graphics" });
+    fireEvent.click(screen.getByRole("tab", { name: /System/ }));
+    return screen.findByRole("region", { name: "App and graphics" });
   }
 
   it("turns close-to-tray off and on", async () => {

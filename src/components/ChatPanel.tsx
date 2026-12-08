@@ -11,6 +11,8 @@ import {
 import type { ChatItem } from "../App";
 import { MessageText } from "./MessageText";
 import { ModelPicker } from "./ModelPicker";
+import { PowerShellCode } from "./Code";
+import { BrandMark } from "./Icons";
 
 interface Props {
   items: ChatItem[];
@@ -70,6 +72,7 @@ export function ChatPanel(props: Props) {
       >
         {items.length === 0 ? (
           <div className="welcome">
+            <BrandMark className="welcome-mark" />
             <h2>What should we look at?</h2>
             <p className="muted">
               Ask about your PC. The AI can run PowerShell to inspect it and, with your safety tier's say-so,
@@ -108,7 +111,7 @@ export function ChatPanel(props: Props) {
           </span>
           {items.length > 0 && (
             <button className="link-btn" onClick={props.onClear} disabled={busy}>
-              New chat
+              New session
             </button>
           )}
         </div>
@@ -136,7 +139,7 @@ export function ChatPanel(props: Props) {
             </button>
           ) : (
             <button className="primary send" onClick={() => submit()} disabled={!draft.trim()}>
-              Send
+              Send <span className="send-arrow" aria-hidden>➤</span>
             </button>
           )}
         </div>
@@ -172,7 +175,10 @@ function Item({
             return (
               <button key={r.proposalId} className="tool-row" onClick={() => onOpen(r.proposalId)}>
                 <span className={`chip s-${status}`}>{STATUS_LABEL[status]}</span>
-                <code>{(p?.command ?? r.command ?? "").split("\n")[0]}</code>
+                {p?.outcome && <span className="chip time">{(p.outcome.durationMs / 1000).toFixed(1)}s</span>}
+                <code>
+                  <PowerShellCode text={(p?.command ?? r.command ?? "").split("\n")[0]} />
+                </code>
                 <span className="muted small">details ›</span>
               </button>
             );

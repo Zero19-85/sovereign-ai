@@ -6,7 +6,6 @@ import {
   type ProviderSettings,
   type ProviderSettingsPatch,
 } from "../lib/api";
-import { GraphicsSettings } from "./GraphicsSettings";
 import { ModelPicker } from "./ModelPicker";
 
 interface Props {
@@ -161,7 +160,6 @@ export function SettingsDialog({ onClose, onSaved }: Props) {
                 <KeyField label="API key" saved={s.openaiApiKeySet} draft={openaiKey} onChange={setOpenaiKey} placeholder="sk-…" />
               </div>
             </section>
-            <GraphicsSettings />
             <p className="muted small">
               API keys are encrypted with Windows DPAPI for your Windows account before they are saved, and are
               never sent back to this window.

@@ -21,7 +21,7 @@ function describe(mode: GpuMode, g: GraphicsStatus): string {
   }
 }
 
-/** Settings › App & graphics: close-to-tray and which GPU draws Sovereign. Applies immediately. */
+/** System › Startup & graphics: sign-in start, close-to-tray and which GPU draws Sovereign. Applies immediately. */
 export function GraphicsSettings() {
   const [g, setG] = useState<GraphicsStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +47,7 @@ export function GraphicsSettings() {
 
   return (
     <section aria-label="App and graphics">
-      <h3>App &amp; graphics</h3>
+      <h3 className="sys-title">Startup &amp; graphics</h3>
       <label className="check-row">
         <input
           type="checkbox"

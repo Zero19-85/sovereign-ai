@@ -97,6 +97,7 @@ pub fn run() {
             quickbox::quickbox_hide,
             quickbox::quickbox_submit,
             quickbox::set_quickbar_docked,
+            quickbox::set_quickbox_hotkey,
             graphics::graphics_status,
             graphics::set_graphics_mode,
             graphics::set_close_to_tray,

@@ -185,6 +185,8 @@ export interface HardwareProfile {
 
 export interface LiveMetrics {
   cpuPercent: number;
+  /** Busiest GPU engine (3D, video encode, …), as Task Manager shows it; null if unavailable. */
+  gpuPercent: number | null;
   memoryLoadPercent: number;
   memoryUsedBytes: number;
   memoryTotalBytes: number;
@@ -230,6 +232,8 @@ export interface QuickBoxStatus {
   docked: boolean;
   hotkey: string | null;
   hotkeyError: string | null;
+  /** The hotkey is one the user picked, not a default. */
+  hotkeyCustom: boolean;
   visible: boolean;
 }
 
@@ -329,6 +333,8 @@ export const api = {
   quickHide: () => invoke<void>("quickbox_hide"),
   quickSubmit: (text: string | null, deck: string | null = null) => invoke<void>("quickbox_submit", { text, deck }),
   setQuickbarDocked: (docked: boolean) => invoke<QuickBoxStatus>("set_quickbar_docked", { docked }),
+  /** "Ctrl+Alt+K"-style text; null goes back to the default. Rejects with a readable reason. */
+  setQuickboxHotkey: (hotkey: string | null) => invoke<QuickBoxStatus>("set_quickbox_hotkey", { hotkey }),
 
   graphicsStatus: () => invoke<GraphicsStatus>("graphics_status"),
   setGraphicsMode: (mode: GpuMode) => invoke<GraphicsStatus>("set_graphics_mode", { mode }),

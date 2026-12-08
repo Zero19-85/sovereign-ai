@@ -31,6 +31,15 @@ import { SettingsDialog } from "./components/SettingsDialog";
 import { SelfTestDialog } from "./components/SelfTestDialog";
 import { Sidebar } from "./components/Sidebar";
 import { DeckPanel } from "./components/DeckPanel";
+import { SystemPanel } from "./components/SystemPanel";
+import {
+  PREF_DEEP_BLACK,
+  PREF_THEME,
+  appearanceFromPrefs,
+  applyAppearance,
+  cachedAppearance,
+  type Appearance,
+} from "./lib/theme";
 import "./App.css";
 
 export interface ConsoleLine {
@@ -99,6 +108,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selfTestOpen, setSelfTestOpen] = useState(false);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [appearance, setAppearance] = useState<Appearance>(cachedAppearance);
 
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -187,6 +197,9 @@ export default function App() {
       .then((p) => {
         if (PROVIDER_IDS.includes(p.activeProvider as ProviderId)) setProvider(p.activeProvider as ProviderId);
         if (p["sidebar.open"] === "false") setSidebarOpen(false);
+        const a = appearanceFromPrefs(p);
+        setAppearance(a);
+        applyAppearance(a);
       })
       .catch(() => {});
     refreshProviders();
@@ -445,6 +458,14 @@ export default function App() {
     }
   };
 
+  const changeAppearance = (a: Appearance) => {
+    setAppearance(a);
+    applyAppearance(a);
+    Promise.all([api.setPref(PREF_THEME, a.theme), api.setPref(PREF_DEEP_BLACK, String(a.deepBlack))]).catch((e) =>
+      say(`Could not save the theme: ${e}`, true),
+    );
+  };
+
   const toggleSidebar = () => {
     setSidebarOpen((open) => {
       api.setPref("sidebar.open", String(!open)).catch(() => {});
@@ -570,6 +591,22 @@ export default function App() {
               focusId={focusId}
               onClose={() => setDrawerOpen(false)}
               onClearOutput={(id) => setOutputs(({ [id]: _, ...rest }) => rest)}
+              system={
+                <SystemPanel
+                  appearance={appearance}
+                  onAppearance={changeAppearance}
+                  quick={quick}
+                  onQuick={setQuick}
+                  hardware={hardware}
+                  provider={providers.find((p) => p.id === provider)}
+                  model={model}
+                  catalog={catalogs[provider] ?? null}
+                  tier={tier}
+                  onModel={setModel}
+                  onRefreshModels={() => loadCatalog(provider, true)}
+                  onProviderSettings={() => setSettingsOpen(true)}
+                />
+              }
             />
           ) : (
             <button className="drawer-tab" onClick={() => setDrawerOpen(true)}>

@@ -7,6 +7,7 @@ import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EVENTS, type Proposal, type StreamPayload } from "./lib/api";
 import { invokeSpy, tauri } from "./test/tauri";
+import { command } from "./test/match";
 
 async function mountApp() {
   render(
@@ -80,13 +81,13 @@ describe("App", () => {
   it("unmounts a focused proposal list cleanly (scrollIntoView regression)", async () => {
     await mountApp();
     await emit(EVENTS.proposal, proposal());
-    expect(await screen.findByText("Stop-Service -Name Spooler -Force")).toBeTruthy();
+    expect(await screen.findByText(command("Stop-Service -Name Spooler -Force"))).toBeTruthy();
 
     fireEvent.click(tab(/Console/));
     fireEvent.click(tab(/AI commands/));
     fireEvent.click(screen.getByTitle("Hide drawer"));
     fireEvent.click(screen.getByRole("button", { name: /^Commands/ }));
-    expect(screen.getByText("Stop-Service -Name Spooler -Force")).toBeTruthy();
+    expect(screen.getByText(command("Stop-Service -Name Spooler -Force"))).toBeTruthy();
   });
 
   it("renders a Tier 2 approval card and approves it, then shows live output", async () => {

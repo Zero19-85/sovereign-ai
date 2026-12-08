@@ -8,6 +8,10 @@ vi.mock("@tauri-apps/api/core", async () => {
   const { tauri } = await import("./tauri");
   return { invoke: (cmd: string, args?: Record<string, unknown>) => tauri.invoke(cmd, args) };
 });
+vi.mock("@tauri-apps/api/app", async () => {
+  const { tauri } = await import("./tauri");
+  return { getVersion: () => tauri.invoke("plugin:app|version") };
+});
 vi.mock("@tauri-apps/api/event", async () => {
   const { tauri } = await import("./tauri");
   return {

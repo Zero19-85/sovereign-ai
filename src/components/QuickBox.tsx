@@ -2,6 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { QUICKBOX_EVENTS, api, type QuickBoxStatus } from "../lib/api";
 import { DECKS } from "../lib/decks";
+import { CACHE_KEY, appearanceFromPrefs, applyAppearance, cachedAppearance } from "../lib/theme";
+import { BrandMark, DeckIcon } from "./Icons";
+
+/** The Quick Box is its own window: re-read the saved theme whenever it is summoned. */
+function syncTheme() {
+  api
+    .getPrefs()
+    .then((p) => applyAppearance(appearanceFromPrefs(p)))
+    .catch(() => {});
+}
 
 /** The floating, acrylic Quick Box window (label "quickbox"). */
 export function QuickBox() {
@@ -13,8 +23,15 @@ export function QuickBox() {
 
   useEffect(() => {
     api.quickStatus().then(setStatus).catch(() => {});
+    syncTheme();
+    // The workspace writes the theme cache when the user picks a theme; follow it live.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === CACHE_KEY) applyAppearance(cachedAppearance());
+    };
+    window.addEventListener("storage", onStorage);
     const subs = [
       listen(QUICKBOX_EVENTS.focus, () => {
+        syncTheme();
         setExpanding(false);
         input.current?.focus();
         input.current?.select();
@@ -22,6 +39,7 @@ export function QuickBox() {
       listen<QuickBoxStatus>(QUICKBOX_EVENTS.state, ({ payload }) => setStatus(payload)),
     ];
     return () => {
+      window.removeEventListener("storage", onStorage);
       subs.forEach((s) => s.then((off) => off()));
     };
   }, []);
@@ -51,7 +69,7 @@ export function QuickBox() {
 
   return (
     <div className={`quickbox${expanding ? " expanding" : ""}${status?.docked ? " docked" : ""}`}>
-      <span className="qb-mark" aria-hidden />
+      <BrandMark className="qb-mark" />
       <input
         ref={input}
         className="qb-input"
@@ -75,7 +93,7 @@ export function QuickBox() {
       <div className="qb-decks" role="group" aria-label="Workload decks">
         {DECKS.map((d) => (
           <button key={d.id} className="qb-btn" title={`${d.name} deck`} aria-label={`Open ${d.name} deck`} onClick={() => submit(d.id)}>
-            {d.icon}
+            <DeckIcon id={d.id} />
           </button>
         ))}
       </div>

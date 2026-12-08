@@ -122,6 +122,7 @@ export const HARDWARE: HardwareProfile = {
 };
 const LIVE: LiveMetrics = {
   cpuPercent: 12.5,
+  gpuPercent: 37,
   memoryLoadPercent: 41,
   memoryUsedBytes: 13 * GIB,
   memoryTotalBytes: 32 * GIB,
@@ -152,7 +153,7 @@ function defaults(): Record<string, Responder> {
   let tier: SafetyTier = "confirm";
   let settings: ProviderSettings = { ...SETTINGS };
   const prefs: Record<string, string> = {};
-  let quick: QuickBoxStatus = { docked: false, hotkey: "Alt+Space", hotkeyError: null, visible: false };
+  let quick: QuickBoxStatus = { docked: false, hotkey: "Alt+Space", hotkeyError: null, hotkeyCustom: false, visible: false };
   const audit: AuditEntry[] = [];
   // Like this dev PC: one GPU, so no separate power-saving adapter.
   let graphics: GraphicsStatus = {
@@ -170,6 +171,7 @@ function defaults(): Record<string, Responder> {
   history.messages = {};
   return {
     check_admin_status: () => ADMIN,
+    "plugin:app|version": () => "0.1.0",
     get_safety_tier: () => tier,
     set_safety_tier: (a) => (tier = a.tier as SafetyTier),
     get_provider_statuses: () => PROVIDERS,
@@ -226,6 +228,12 @@ function defaults(): Record<string, Responder> {
     quickbox_toggle: () => undefined,
     quickbox_submit: () => undefined,
     set_quickbar_docked: (a) => (quick = { ...quick, docked: a.docked as boolean }),
+    // Like the backend: Ctrl + a letter is refused, null resets to the default.
+    set_quickbox_hotkey: (a) => {
+      const hotkey = a.hotkey as string | null;
+      if (hotkey && /^Ctrl\+[A-Z0-9]$/.test(hotkey)) throw new Error(`${hotkey} would take that shortcut away from every app.`);
+      return (quick = { ...quick, hotkey: hotkey ?? "Alt+Space", hotkeyCustom: hotkey !== null });
+    },
     graphics_status: () => graphics,
     set_graphics_mode: (a) => {
       const mode = a.mode as GpuMode;
